@@ -9,12 +9,12 @@
 
 ## Building now
 
-Task 1.2d — `src/utils/manifestValidation.ts`, `src/test/fixtures.ts`
+Task 1.3 — `src/simulation/unionFindNetlist.ts`
 
 ## Next up
 
-1. Task 1.2d — `src/utils/manifestValidation.ts`, `src/test/fixtures.ts`
-2. Task 1.3 — `src/simulation/unionFindNetlist.ts`
+1. Task 1.3 — `src/simulation/unionFindNetlist.ts` (DSU nets + conductor graph)
+2. Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
 
 ## Done
 
@@ -39,6 +39,11 @@ Task 1.2d — `src/utils/manifestValidation.ts`, `src/test/fixtures.ts`
   - Tests: 52 tests passing (106 total across 6 test files).
   - Scope: 1.2c-i (address formatting/parsing, hole bounds, strip connectivity), 1.2c-ii (local 3D hole positions, analytic nearestHoleLocal hit-testing), and 1.2c-iii (anchor pin selection, rotation table, mounted pin address resolution, rotated and mounted footprint AABB).
   - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass, with zero changes to `src/types/**`.
+- **Task 1.2d — `src/utils/manifestValidation.ts`, `src/test/fixtures.ts`** (Status: Done)
+  - Files created: `src/utils/manifestValidation.ts`, `src/utils/manifestValidation.test.ts`, `src/test/fixtures.ts`, `src/test/fixtures.test.ts`.
+  - Tests: 48 new tests passing (`manifestValidation.test.ts` 36, `fixtures.test.ts` 12; 154 total across 8 test files).
+  - Scope: ComponentDef validation across all 13 model kinds, deterministic issue reporting, uncalibrated mode bounds skip, test-only component builders, locked fixture numbers, electrical sanity checks, and breadboard mounting validation.
+  - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass, with zero changes to `src/types/**`.
 
 ## Blocked / needs my input
 
@@ -57,7 +62,8 @@ _(none)_
 | 1.2a | `types/circuit.ts`                                               | Done        | 27/27 | circuit.test.ts                                                                  |
 | 1.2b | `types/program.ts`, `types/persistence.ts`, `engineInterface.ts` | **Done**    | 26/26 | `program.test.ts` (4), `persistence.test.ts` (18), `engineInterface.test.ts` (4) |
 | 1.2c | `utils/breadboardGrid.ts`                                        | **Done**    | 52/52 | breadboardGrid.test.ts (1.2c-i, 1.2c-ii, 1.2c-iii all complete)                  |
-| 1.2d | `utils/manifestValidation.ts`, `test/fixtures.ts`                | Not started |       |                                                                                  |
+| 1.2d | `utils/manifestValidation.ts`, `test/fixtures.ts`                | **Done**    | 48/48 | `manifestValidation.test.ts` (36), `fixtures.test.ts` (12)                        |
+| 1.3  | `unionFindNetlist.ts` (DSU nets + conductor graph)               | Not started |       |                                                                                  |
 | 1.3  | `unionFindNetlist.ts` (DSU nets + conductor graph)               | Not started |       |                                                                                  |
 | 1.4  | `dcNodalSolver.ts` (criteria a–i)                                | Not started |       |                                                                                  |
 | 1.5a | `faultValidator.ts`                                              | Not started |       |                                                                                  |
@@ -276,16 +282,21 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-11-27 | persistence.ts exports: SCHEMA_VERSION, SAFE_ID_REGEX, MAX_COMPONENTS, MAX_WIRES, MAX_COMPRESSED_CHARS, MAX_JSON_CHARS, DESK_POSITION_LIMIT_M, safeIdSchema, holeCoordSchema, pinRefSchema, placementSchema, placedComponentSchema, jumperWireSchema, saveFileSchema, type SaveFile | Later tasks (1.2d, 3.1b) reuse these names; do not redefine                                                  | src/types/persistence.ts   |
 | 2026-11-27 | schemaVersion is z.number().int() (not a literal) so old saves still parse; version handling belongs to persistenceCodec (3.1b)                                                                                                                                                     | Migrations need to read old versions                                                                         | src/types/persistence.ts   |
 | 2026-11-27 | Four anchorHole mounting rules: (1) anchor pin = smallest unrotated x, ties to smallest z, then id (< / > code unit); (2) snap tolerance = 0.25 pitch (SNAP_TOLERANCE_PITCHES); (3) rotation table matches Three.js (k=0 (x,z), k=1 (z,-x), k=2 (-x,-z), k=3 (-z,x)); (4) board frame (origin at centre, +x along cols, +z along rows, y=0) | no new type fields (RULES)                                                                                   | breadboardGrid.ts          |
+| 2026-11-27 | uncalibrated: true in validateManifest skips ONLY PIN_OUT_OF_BOUNDS                                                                                                                                                                                                                  | All other structural and identifier invariants must hold even before pin calibration                         | manifestValidation.ts      |
+| 2026-11-27 | Component boundingBox is centered on model local origin; pin half-extents checked with BOUNDS_EPSILON_M (1e-6 m)                                                                                                                                                                     | Standard symmetric bounds box centered at (0,0,0) in part space                                              | manifestValidation.ts      |
+| 2026-11-27 | Extra non-negative/finite guard on internalOhm, rdOhm, loadOhm, inputOhm, pullupOhm in manifestValidation                                                                                                                                                                            | Prevents negative resistance or NaN floating into nodal solver equations                                     | manifestValidation.ts      |
+| 2026-11-27 | Canonical fixture numbers locked (LED: vf 2.0, rdOhm 20, imaxMa 20; Supply: 5V, 0.1 ohm, 1000 mA; GPIO: 25 ohm, 5V, 5.5V, 40 mA; MCU rails: 5V/0.1/500, 3.3V/0.1/150; Pushbutton: 0.1 ohm; Pot: 10k; Resistor: 220)                                                              | Protects solver, fault, and behavior tests against numerical drift                                           | fixtures.ts                |
+| 2026-11-27 | SOURCE.internalOhm vs POWER_OUT.internalOhm duplicated on supply, both set to 0.1 ohm                                                                                                                                                                                                | Both fields exist in circuit types; solver task 1.4 will clarify precedence                                  | fixtures.ts                |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
 | Constant                | Value |
 | ----------------------- | ----- |
-| LED `vf`                |       |
-| LED `rdOhm`             |       |
+| LED `vf`                | 2.0 V |
+| LED `rdOhm`             | 20 Ω  |
 | Supply `internalOhm`    | 0.1 Ω |
 | GPIO `internalOhm`      | 25 Ω  |
-| Pushbutton `contactOhm` |       |
+| Pushbutton `contactOhm` | 0.1 Ω |
 
 ## Measured performance (fill in during Task 4.2c)
 
