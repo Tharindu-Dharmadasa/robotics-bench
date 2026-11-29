@@ -9,12 +9,13 @@
 
 ## Building now
 
-Task 1.3 — `src/simulation/unionFindNetlist.ts`
+Task 1.3b — `src/simulation/unionFindNetlist.ts` (DSU nets + net-graph edges)
 
 ## Next up
 
-1. Task 1.3 — `src/simulation/unionFindNetlist.ts` (DSU nets + conductor graph)
-2. Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
+1. Task 1.3b — `src/simulation/unionFindNetlist.ts` (DSU nets + net-graph edges)
+2. Task 1.3c — `src/simulation/unionFindNetlist.ts` (conductor graph)
+3. Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
 
 ## Done
 
@@ -44,6 +45,11 @@ Task 1.3 — `src/simulation/unionFindNetlist.ts`
   - Tests: 48 new tests passing (`manifestValidation.test.ts` 36, `fixtures.test.ts` 12; 154 total across 8 test files).
   - Scope: ComponentDef validation across all 13 model kinds, deterministic issue reporting, uncalibrated mode bounds skip, test-only component builders, locked fixture numbers, electrical sanity checks, and breadboard mounting validation.
   - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass, with zero changes to `src/types/**`.
+- **Task 1.3a — `src/utils/breadboardGrid.ts` (`getStripId`)** (Status: Done)
+  - Files created/updated: `src/utils/breadboardGrid.ts`, `src/utils/breadboardGrid.test.ts`.
+  - Tests: 24 new tests passing (76 total in `breadboardGrid.test.ts`; 178 total across 8 test files).
+  - Scope: Canonical strip ID generation (`getStripId`) for MAIN (`:A` / `:B` with center gap, `:ALL` without gap) and rails (`:<region>:<segIndex>`), with null handling and fast-check equivalence property against `areHolesInSameStrip`.
+  - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass, with zero changes to `src/types/**`.
 
 ## Blocked / needs my input
 
@@ -63,8 +69,9 @@ _(none)_
 | 1.2b | `types/program.ts`, `types/persistence.ts`, `engineInterface.ts` | **Done**    | 26/26 | `program.test.ts` (4), `persistence.test.ts` (18), `engineInterface.test.ts` (4) |
 | 1.2c | `utils/breadboardGrid.ts`                                        | **Done**    | 52/52 | breadboardGrid.test.ts (1.2c-i, 1.2c-ii, 1.2c-iii all complete)                  |
 | 1.2d | `utils/manifestValidation.ts`, `test/fixtures.ts`                | **Done**    | 48/48 | `manifestValidation.test.ts` (36), `fixtures.test.ts` (12)                        |
-| 1.3  | `unionFindNetlist.ts` (DSU nets + conductor graph)               | Not started |       |                                                                                  |
-| 1.3  | `unionFindNetlist.ts` (DSU nets + conductor graph)               | Not started |       |                                                                                  |
+| 1.3a | `utils/breadboardGrid.ts` (`getStripId`)                         | **Done**    | 24/24 | breadboardGrid.test.ts (76 total across file)                                    |
+| 1.3b | `unionFindNetlist.ts` (DSU nets + net-graph edges)               | Not started |       |                                                                                  |
+| 1.3c | `unionFindNetlist.ts` (conductor graph)                          | Not started |       |                                                                                  |
 | 1.4  | `dcNodalSolver.ts` (criteria a–i)                                | Not started |       |                                                                                  |
 | 1.5a | `faultValidator.ts`                                              | Not started |       |                                                                                  |
 | 1.5b | `behavioralEngine.ts` (tiers, fixed-step, lifecycle)             | Not started |       |                                                                                  |
@@ -287,6 +294,7 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-11-27 | Extra non-negative/finite guard on internalOhm, rdOhm, loadOhm, inputOhm, pullupOhm in manifestValidation                                                                                                                                                                            | Prevents negative resistance or NaN floating into nodal solver equations                                     | manifestValidation.ts      |
 | 2026-11-27 | Canonical fixture numbers locked (LED: vf 2.0, rdOhm 20, imaxMa 20; Supply: 5V, 0.1 ohm, 1000 mA; GPIO: 25 ohm, 5V, 5.5V, 40 mA; MCU rails: 5V/0.1/500, 3.3V/0.1/150; Pushbutton: 0.1 ohm; Pot: 10k; Resistor: 220)                                                              | Protects solver, fault, and behavior tests against numerical drift                                           | fixtures.ts                |
 | 2026-11-27 | SOURCE.internalOhm vs POWER_OUT.internalOhm duplicated on supply, both set to 0.1 ohm                                                                                                                                                                                                | Both fields exist in circuit types; solver task 1.4 will clarify precedence                                  | fixtures.ts                |
+| 2026-11-29 | Strip ID format: strip:<boardId>:MAIN:<col>:A/B (or :ALL without gap) and strip:<boardId>:<region>:<segIndex>, produced by breadboardGrid.getStripId (single source of truth)                                                                                                      | Single source of truth for conductor graph and current flow strip identification (ARCHITECTURE §5.5, §5.6.1) | breadboardGrid.ts          |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 

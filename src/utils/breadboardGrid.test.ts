@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// src/utils/breadboardGrid.test.ts -- Tests for breadboardGrid.ts (1.2c-i and 1.2c-ii)
+// src/utils/breadboardGrid.test.ts -- Tests for breadboardGrid.ts (1.2c-i, 1.2c-ii, 1.3a)
 // Plain ASCII only in all comments and strings.
 // ---------------------------------------------------------------------------
 
@@ -16,6 +16,7 @@ import {
   areHolesInSameStrip,
   CENTER_GAP_EXTRA_PITCHES,
   formatHoleAddress,
+  getStripId,
   HIT_RADIUS_PITCHES,
   holeToLocal,
   isHoleInBounds,
@@ -1318,6 +1319,307 @@ describe("breadboardGrid (1.2c-iii)", () => {
           }
         }),
         { seed: 42, numRuns: 300 }
+      );
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 1.3a tests: getStripId
+// ---------------------------------------------------------------------------
+
+describe("getStripId (1.3a)", () => {
+  // ---- (A) 830-spec MAIN with center gap ----
+  describe("MAIN region with center gap (830 spec)", () => {
+    it("(A1) rows 0..rowsPerSide-1 in same col share an id ending :A", () => {
+      const id0 = getStripId(GRID_830, "bb1", { region: "MAIN", col: 0, row: 0 });
+      const id4 = getStripId(GRID_830, "bb1", { region: "MAIN", col: 0, row: 4 });
+      expect(id0).not.toBeNull();
+      expect(id4).not.toBeNull();
+      expect(id0).toBe(id4);
+      expect(id0).toMatch(/:A$/);
+    });
+
+    it("(A2) row rowsPerSide is on side B, different id from side A", () => {
+      const idA = getStripId(GRID_830, "bb1", { region: "MAIN", col: 0, row: 4 });
+      const idB = getStripId(GRID_830, "bb1", { region: "MAIN", col: 0, row: 5 });
+      expect(idB).toMatch(/:B$/);
+      expect(idA).not.toBe(idB);
+    });
+
+    it("(A3) different cols produce different ids", () => {
+      const id0 = getStripId(GRID_830, "bb1", { region: "MAIN", col: 0, row: 0 });
+      const id1 = getStripId(GRID_830, "bb1", { region: "MAIN", col: 1, row: 0 });
+      expect(id0).not.toBe(id1);
+    });
+
+    it("(A4) format is strip:<boardId>:MAIN:<col>:A for top side", () => {
+      const id = getStripId(GRID_830, "bb_x", { region: "MAIN", col: 7, row: 2 });
+      expect(id).toBe("strip:bb_x:MAIN:7:A");
+    });
+
+    it("(A5) format is strip:<boardId>:MAIN:<col>:B for bottom side", () => {
+      const id = getStripId(GRID_830, "bb_x", { region: "MAIN", col: 7, row: 6 });
+      expect(id).toBe("strip:bb_x:MAIN:7:B");
+    });
+  });
+
+  // ---- (B) Rail strips with [25,25] segments ----
+  describe("Rail region with railSegments [25, 25]", () => {
+    it("(B1) TOP_POS col 0 and col 24 share an id (same segment 0)", () => {
+      const id0 = getStripId(GRID_830, "bb1", { region: "TOP_POS", col: 0, row: 0 });
+      const id24 = getStripId(GRID_830, "bb1", { region: "TOP_POS", col: 24, row: 0 });
+      expect(id0).not.toBeNull();
+      expect(id24).not.toBeNull();
+      expect(id0).toBe(id24);
+    });
+
+    it("(B2) TOP_POS col 25 is in segment 1, different id from col 24", () => {
+      const id24 = getStripId(GRID_830, "bb1", { region: "TOP_POS", col: 24, row: 0 });
+      const id25 = getStripId(GRID_830, "bb1", { region: "TOP_POS", col: 25, row: 0 });
+      expect(id24).not.toBeNull();
+      expect(id25).not.toBeNull();
+      expect(id24).not.toBe(id25);
+    });
+
+    it("(B3) TOP_POS vs TOP_NEG vs BOT_POS all differ at same col", () => {
+      const topPos = getStripId(GRID_830, "bb1", { region: "TOP_POS", col: 0, row: 0 });
+      const topNeg = getStripId(GRID_830, "bb1", { region: "TOP_NEG", col: 0, row: 0 });
+      const botPos = getStripId(GRID_830, "bb1", { region: "BOT_POS", col: 0, row: 0 });
+      expect(topPos).not.toBe(topNeg);
+      expect(topPos).not.toBe(botPos);
+      expect(topNeg).not.toBe(botPos);
+    });
+
+    it("(B4) rail strip format is strip:<boardId>:<region>:<segIndex>", () => {
+      const id = getStripId(GRID_830, "bb1", { region: "TOP_POS", col: 0, row: 0 });
+      expect(id).toBe("strip:bb1:TOP_POS:0");
+      const id25 = getStripId(GRID_830, "bb1", { region: "TOP_POS", col: 25, row: 0 });
+      expect(id25).toBe("strip:bb1:TOP_POS:1");
+    });
+  });
+
+  // ---- (C) Different boardId produces different id ----
+  it("(C) different boardId produces a different id for the same hole", () => {
+    const hole: HoleCoord = { region: "MAIN", col: 5, row: 2 };
+    const idA = getStripId(GRID_830, "board1", hole);
+    const idB = getStripId(GRID_830, "board2", hole);
+    expect(idA).not.toBeNull();
+    expect(idB).not.toBeNull();
+    expect(idA).not.toBe(idB);
+  });
+
+  // ---- (D) hasCenterGap false => :ALL ----
+  describe("hasCenterGap false", () => {
+    const noGapGrid: GridSpec = {
+      cols: 10,
+      rowsPerSide: 3,
+      pitchMeters: 0.00254,
+      hasCenterGap: false,
+      hasPowerRails: false,
+    };
+
+    it("(D1) rows 0 and 2*rowsPerSide-1 in same col share id ending :ALL", () => {
+      const id0 = getStripId(noGapGrid, "bbng", { region: "MAIN", col: 2, row: 0 });
+      const idLast = getStripId(noGapGrid, "bbng", { region: "MAIN", col: 2, row: 5 });
+      expect(id0).not.toBeNull();
+      expect(idLast).not.toBeNull();
+      expect(id0).toBe(idLast);
+      expect(id0).toMatch(/:ALL$/);
+    });
+
+    it("(D2) format is strip:<boardId>:MAIN:<col>:ALL", () => {
+      const id = getStripId(noGapGrid, "bbng", { region: "MAIN", col: 3, row: 1 });
+      expect(id).toBe("strip:bbng:MAIN:3:ALL");
+    });
+  });
+
+  // ---- (E) railSegments undefined => one segment ----
+  describe("railSegments undefined => single segment", () => {
+    const singleSegGrid: GridSpec = {
+      cols: 10,
+      rowsPerSide: 2,
+      pitchMeters: 0.00254,
+      hasCenterGap: true,
+      hasPowerRails: true,
+      railCols: 10,
+      railSegments: undefined,
+    };
+
+    it("(E1) col 0 and col railCols-1 share the same id (segIndex 0)", () => {
+      const id0 = getStripId(singleSegGrid, "bb1", { region: "TOP_POS", col: 0, row: 0 });
+      const idLast = getStripId(singleSegGrid, "bb1", { region: "TOP_POS", col: 9, row: 0 });
+      expect(id0).not.toBeNull();
+      expect(idLast).not.toBeNull();
+      expect(id0).toBe(idLast);
+      expect(id0).toBe("strip:bb1:TOP_POS:0");
+    });
+  });
+
+  // ---- (F) Null cases ----
+  describe("null cases", () => {
+    it("(F1) out-of-bounds col returns null", () => {
+      expect(getStripId(GRID_830, "bb1", { region: "MAIN", col: 63, row: 0 })).toBeNull();
+    });
+
+    it("(F2) out-of-bounds row returns null", () => {
+      expect(getStripId(GRID_830, "bb1", { region: "MAIN", col: 0, row: 10 })).toBeNull();
+    });
+
+    it("(F3) rail hole with row != 0 returns null", () => {
+      expect(getStripId(GRID_830, "bb1", { region: "TOP_POS", col: 0, row: 1 })).toBeNull();
+    });
+
+    it("(F4) hasPowerRails false => rail hole returns null", () => {
+      const noRailsGrid: GridSpec = {
+        cols: 10,
+        rowsPerSide: 3,
+        pitchMeters: 0.00254,
+        hasCenterGap: true,
+        hasPowerRails: false,
+        railCols: undefined,
+        railSegments: undefined,
+      };
+      expect(getStripId(noRailsGrid, "bb1", { region: "TOP_POS", col: 0, row: 0 })).toBeNull();
+    });
+
+    it("(F5) boardId containing colon returns null", () => {
+      expect(getStripId(GRID_830, "bb:bad", { region: "MAIN", col: 0, row: 0 })).toBeNull();
+    });
+
+    it("(F6) empty boardId returns null", () => {
+      expect(getStripId(GRID_830, "", { region: "MAIN", col: 0, row: 0 })).toBeNull();
+    });
+
+    it("(F7) railSegments summing below railCols: col past last segment returns null", () => {
+      const shortSegsGrid: GridSpec = {
+        cols: 10,
+        rowsPerSide: 3,
+        pitchMeters: 0.00254,
+        hasCenterGap: true,
+        hasPowerRails: true,
+        railCols: 10,
+        railSegments: [3, 3],
+      };
+      // col 7 is in bounds (< railCols=10) but past segments sum (6): segIndex = -1 => null
+      expect(getStripId(shortSegsGrid, "bb1", { region: "TOP_POS", col: 7, row: 0 })).toBeNull();
+      // col within segments still works
+      expect(getStripId(shortSegsGrid, "bb1", { region: "TOP_POS", col: 2, row: 0 })).not.toBeNull();
+    });
+  });
+
+  // ---- (G) Never throws on pathological inputs ----
+  it("(G) never throws on NaN, negative, fractional, Infinity, or huge col/row", () => {
+    const badValues = [NaN, -1, 1.5, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1, 1e18];
+    for (const v of badValues) {
+      expect(() => getStripId(GRID_830, "bb1", { region: "MAIN", col: v, row: 0 })).not.toThrow();
+      expect(() => getStripId(GRID_830, "bb1", { region: "MAIN", col: 0, row: v })).not.toThrow();
+      expect(getStripId(GRID_830, "bb1", { region: "MAIN", col: v, row: 0 })).toBeNull();
+      expect(getStripId(GRID_830, "bb1", { region: "MAIN", col: 0, row: v })).toBeNull();
+    }
+  });
+
+  // ---- (H) Invariant: areHolesInSameStrip iff stripIds equal (fast-check) ----
+  describe("fast-check equivalence: areHolesInSameStrip === (idA === idB)", () => {
+    // Helper arbitraries
+    const mainHoleArb830 = fc.record({
+      region: fc.constant<BreadboardRegion>("MAIN"),
+      col: fc.integer({ min: 0, max: GRID_830.cols - 1 }),
+      row: fc.integer({ min: 0, max: 2 * GRID_830.rowsPerSide - 1 }),
+    });
+    const railHoleArb830 = fc.record({
+      region: fc.constantFrom<BreadboardRegion>("TOP_POS", "TOP_NEG", "BOT_POS", "BOT_NEG"),
+      col: fc.integer({ min: 0, max: (GRID_830.railCols ?? 1) - 1 }),
+      row: fc.constant(0),
+    });
+    const inBoundsArb830 = fc.oneof(mainHoleArb830, railHoleArb830);
+
+    it("(H1) on GRID_830 (gap + railSegments [25,25])", () => {
+      fc.assert(
+        fc.property(inBoundsArb830, inBoundsArb830, (a, b) => {
+          const idA = getStripId(GRID_830, "bb_prop", a);
+          const idB = getStripId(GRID_830, "bb_prop", b);
+          const same = areHolesInSameStrip(GRID_830, a, b);
+          // Both ids must be non-null for in-bounds holes
+          expect(idA).not.toBeNull();
+          expect(idB).not.toBeNull();
+          expect(same).toBe(idA !== null && idA === idB);
+        }),
+        { seed: 1337, numRuns: 300 }
+      );
+    });
+
+    it("(H2) on grid with no center gap and railSegments [10,20,20]", () => {
+      const noGapRailGrid: GridSpec = {
+        cols: 30,
+        rowsPerSide: 4,
+        pitchMeters: 0.00254,
+        hasCenterGap: false,
+        hasPowerRails: true,
+        railCols: 50,
+        railSegments: [10, 20, 20],
+      };
+      const mainH = fc.record({
+        region: fc.constant<BreadboardRegion>("MAIN"),
+        col: fc.integer({ min: 0, max: noGapRailGrid.cols - 1 }),
+        row: fc.integer({ min: 0, max: 2 * noGapRailGrid.rowsPerSide - 1 }),
+      });
+      const railH = fc.record({
+        region: fc.constantFrom<BreadboardRegion>("TOP_POS", "TOP_NEG", "BOT_POS", "BOT_NEG"),
+        col: fc.integer({ min: 0, max: (noGapRailGrid.railCols ?? 1) - 1 }),
+        row: fc.constant(0),
+      });
+      const anyH = fc.oneof(mainH, railH);
+      fc.assert(
+        fc.property(anyH, anyH, (a, b) => {
+          const idA = getStripId(noGapRailGrid, "bb_ng", a);
+          const idB = getStripId(noGapRailGrid, "bb_ng", b);
+          const same = areHolesInSameStrip(noGapRailGrid, a, b);
+          expect(idA).not.toBeNull();
+          expect(idB).not.toBeNull();
+          expect(same).toBe(idA !== null && idA === idB);
+        }),
+        { seed: 2024, numRuns: 300 }
+      );
+    });
+
+    it("(H3) on grid with railSegments summing below railCols: null ids never compare equal", () => {
+      const shortGrid: GridSpec = {
+        cols: 10,
+        rowsPerSide: 3,
+        pitchMeters: 0.00254,
+        hasCenterGap: true,
+        hasPowerRails: true,
+        railCols: 10,
+        railSegments: [3, 3],
+      };
+      // Only sample from MAIN (rail holes past seg sum are null)
+      const mainH = fc.record({
+        region: fc.constant<BreadboardRegion>("MAIN"),
+        col: fc.integer({ min: 0, max: shortGrid.cols - 1 }),
+        row: fc.integer({ min: 0, max: 2 * shortGrid.rowsPerSide - 1 }),
+      });
+      // Also sample rail holes -- some will produce null ids (col >= 6)
+      const railH = fc.record({
+        region: fc.constantFrom<BreadboardRegion>("TOP_POS", "TOP_NEG", "BOT_POS", "BOT_NEG"),
+        col: fc.integer({ min: 0, max: (shortGrid.railCols ?? 1) - 1 }),
+        row: fc.constant(0),
+      });
+      const anyH = fc.oneof(mainH, railH);
+      fc.assert(
+        fc.property(anyH, anyH, (a, b) => {
+          const idA = getStripId(shortGrid, "bb_short", a);
+          const idB = getStripId(shortGrid, "bb_short", b);
+          const same = areHolesInSameStrip(shortGrid, a, b);
+          if (idA === null || idB === null) {
+            // null ids must never compare equal (null !== null check: both null => not "equal ids")
+            // areHolesInSameStrip returns false for out-of-segment holes
+            expect(same).toBe(false);
+          } else {
+            expect(same).toBe(idA === idB);
+          }
+        }),
+        { seed: 999, numRuns: 300 }
       );
     });
   });

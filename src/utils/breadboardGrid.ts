@@ -267,6 +267,59 @@ export function areHolesInSameStrip(
 }
 
 // ---------------------------------------------------------------------------
+// 1.3a: getStripId
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns a stable string identifier for the electrical strip that contains
+ * `hole` on board `boardId`, or null when any input is invalid or out of bounds.
+ *
+ * Never throws.
+ *
+ * Format (":" separators, prefix "strip"):
+ *   - MAIN, hasCenterGap:  "strip:<boardId>:MAIN:<col>:A"  (row < rowsPerSide)
+ *                           "strip:<boardId>:MAIN:<col>:B"  (row >= rowsPerSide)
+ *   - MAIN, !hasCenterGap: "strip:<boardId>:MAIN:<col>:ALL"
+ *   - Rail region:          "strip:<boardId>:<region>:<segIndex>"
+ *
+ * Returns null when:
+ *   - boardId fails SAFE_ID_REGEX
+ *   - !isHoleInBounds(grid, hole)
+ *   - For rail regions, the rail segment index is -1
+ *     (railSegments is defined but col falls past the last segment)
+ *
+ * Invariant: for in-bounds holes a, b on the same board,
+ *   areHolesInSameStrip(grid, a, b) === (idA !== null && idA === idB)
+ */
+export function getStripId(
+  grid: GridSpec,
+  boardId: SafeId,
+  hole: HoleCoord
+): string | null {
+  if (!SAFE_ID_REGEX.test(boardId)) {
+    return null;
+  }
+  if (!isHoleInBounds(grid, hole)) {
+    return null;
+  }
+
+  if (hole.region === "MAIN") {
+    if (!grid.hasCenterGap) {
+      return `strip:${boardId}:MAIN:${hole.col}:ALL`;
+    }
+    const side = hole.row < grid.rowsPerSide ? "A" : "B";
+    return `strip:${boardId}:MAIN:${hole.col}:${side}`;
+  }
+
+  // Rail region
+  const segIndex = getRailSegmentIndex(grid, hole.col);
+  if (segIndex === -1) {
+    return null;
+  }
+  return `strip:${boardId}:${hole.region}:${segIndex}`;
+}
+
+// ---------------------------------------------------------------------------
 // 1.2c-ii: local 3D position helpers
 // ---------------------------------------------------------------------------
 
