@@ -9,11 +9,11 @@
 
 ## Building now
 
-Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
+Task 1.4b — `src/simulation/dcNodalSolver.ts` (conductor-graph current distribution, `flowSegments`, `pinInjectionsMa`, short classification, criteria g–h)
 
 ## Next up
 
-1. Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
+1. Task 1.4b — `src/simulation/dcNodalSolver.ts` (conductor distribution, flowSegments, short classification, criteria g–h)
 2. Task 1.5a — `src/simulation/faultValidator.ts`
 3. Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
 
@@ -60,6 +60,11 @@ Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
   - Tests: 6 new tests passing (`unionFindNetlist.test.ts` 18 total; 201 total across 9 test files).
   - Scope: Added `ConductorEdge` (`ConductorWireEdge` | `ConductorStripEdge`) and `conductorEdges` to `NetBuildResult`—one edge per accepted `JumperWire` and `k - 1` chain edges per breadboard strip with `k >= 2` occupied holes sorted in numeric `(col, row)` hole order; deterministic ordering by `wireId` and `(stripId, chainIndex)` numerically.
   - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**`.
+- **Task 1.4a — `src/simulation/dcNodalSolver.ts` (solver core)** (Status: Done)
+  - Files created: `src/simulation/dcNodalSolver.ts`, `src/simulation/dcNodalSolver.test.ts`.
+  - Tests: 10 new tests passing (`dcNodalSolver.test.ts` 10: criteria a, b, c, d, e, f, i, j, power-off, and fast-check property; 211 total across 10 test files).
+  - Scope: Connected island partitioning (open switches, `Z` pins, and off LEDs do not bridge), reference-net selection (§5.6.3), Norton/resistive models with `MIN_OHM`/`GMIN` (§5.6.4), dense Gaussian elimination with partial pivoting, piecewise-linear LED iteration (cap 8), `netVoltages`, `netFloatingMask`, `branchCurrentsMa`, and `ledStates`.
+  - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**` or `src/simulation/unionFindNetlist.ts`.
 
 ## Blocked / needs my input
 
@@ -82,7 +87,8 @@ _(none)_
 | 1.3a | `utils/breadboardGrid.ts` (`getStripId`)                         | **Done**    | 24/24 | breadboardGrid.test.ts (76 total across file)                                    |
 | 1.3b | `unionFindNetlist.ts` (DSU nets + net-graph edges)               | **Done**    | 17/17 | `unionFindNetlist.test.ts` (12) + `breadboardGrid.test.ts` (+5)                  |
 | 1.3c | `unionFindNetlist.ts` (conductor graph)                          | **Done**    | 6/6   | `unionFindNetlist.test.ts` (18 total across file)                                |
-| 1.4  | `dcNodalSolver.ts` (criteria a–i)                                | Not started |       |                                                                                  |
+| 1.4a | `dcNodalSolver.ts` (solver core, criteria a–f, i, j)             | **Done**    | 10/10 | `dcNodalSolver.test.ts` (10)                                                     |
+| 1.4b | `dcNodalSolver.ts` (conductor flow, shorts, criteria g–h)        | Not started |       |                                                                                  |
 | 1.5a | `faultValidator.ts`                                              | Not started |       |                                                                                  |
 | 1.5b | `behavioralEngine.ts` (tiers, fixed-step, lifecycle)             | Not started |       |                                                                                  |
 | 1.6a | `worker.ts`, `engineClient.ts`                                   | Not started |       |                                                                                  |
@@ -315,6 +321,12 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-02 | A strip with fewer than 2 occupied holes emits no conductor edge                                                                                                                                                                                                                    | Single-hole or empty strips have no two occupied endpoints to connect                                        | unionFindNetlist.ts        |
 | 2026-12-02 | A strip with `k` occupied holes emits `k - 1` chain edges, each carrying `stripId` (§5.6.1 says "one edge per strip", and this is the chosen interpretation of "a chain through occupied holes"; Task 1.4's spanning-tree step must not assume exactly one edge per strip)            | Preserves all occupied holes along a strip in BFS spanning tree construction                                 | unionFindNetlist.ts        |
 | 2026-12-02 | Conductor graph is a flat `conductorEdges` array on `NetBuildResult`, with each edge carrying `netIndex` so Task 1.4 can group them per net                                                                                                                                        | Consistent with `edges: NetGraphEdge[]` and ready for per-net BFS in 1.4                                     | unionFindNetlist.ts        |
+| 2026-12-02 | Power-off (`powerEnabled = false`): `netVoltages` all `0`, `netFloatingMask` all `0`, `branchCurrentsMa` all `0`, `ledStates` all `false`, `converged = true`                                                                                                                      | §5.6.7 "zeroes net states and outputs"; `null` is used only for floating islands while powered               | `dcNodalSolver.ts`         |
+| 2026-12-02 | Potentiometer fallback convention applied: `f` = fraction of `totalOhms` between `pinA` and wiper (`0%` at `A`, `100%` at `B`), clamped to `[0.001, 0.999]`                                                                                                                      | Neither `src/types/circuit.ts` nor `src/test/fixtures.ts` defines a wiper-fraction convention                | `dcNodalSolver.ts`         |
+| 2026-12-02 | Source resistance precedence: `SOURCE.model.internalOhm` takes precedence over `POWER_OUT.internalOhm` (clamped to `MIN_OHM`)                                                                                                                                                     | Clarifies duplicate field precedence noted in Task 1.2d                                                      | `dcNodalSolver.ts`         |
+| 2026-12-02 | Task 1.4 split into 1.4a (solver core + tests a–f, i, j, fast-check) and 1.4b (conductor distribution, `flowSegments`, `pinInjectionsMa`, short classification, tests g–h)                                                                                                          | Keeps pure nodal solver core separate from conductor-graph flow distribution                                 | `PROGRESS.md`              |
+| 2026-12-02 | Test (c) uses a test-only second LED (`vf = 3.0 V`, `rdOhm = 20 Ω`) defined inside `dcNodalSolver.test.ts`                                                                                                                                                                        | Preserves locked canonical fixture numbers in `src/test/fixtures.ts`                                         | `dcNodalSolver.test.ts`    |
+| 2026-12-02 | `normalizedSpeed` formula approved for 1.4b: `0` below `0.05 mA`, else `min(1, log10(1 + |I| / 0.05) / log10(1 + 1000 / 0.05))` (not implemented in 1.4a)                                                                                                                         | Explicit log-scaled `[0, 1]` speed curve for 1.4b current-flow segments                                      | `dcNodalSolver.ts` (1.4b)  |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -338,3 +350,4 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 ## Open issues
 
 - `MCU`, `ACTUATOR_MOTOR_DRIVER`, and signal-pin edges are deferred from `buildNets` in Task 1.3b (to be addressed in later solver/behavioral tasks).
+- PWM average DC modeling deferred to 1.5b; ARCHITECTURE has no formula; `OUTPUT_PWM` is treated as `Z`.
