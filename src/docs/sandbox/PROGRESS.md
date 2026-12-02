@@ -3,19 +3,19 @@
 > Updated by the AI agent at the end of every task (see ANTIGRAVITY_GUIDE.md). Verify it yourself before committing.
 > Status values: `Not started` · `In progress` · `Done` · `Blocked`
 
-**Last updated:** 2026-11-27 **Branch:** `feat/sandbox`
+**Last updated:** 2026-12-02 **Branch:** `feat/sandbox`
 
 ---
 
 ## Building now
 
-Task 1.3b — `src/simulation/unionFindNetlist.ts` (DSU nets + net-graph edges)
+Task 1.3c — `src/simulation/unionFindNetlist.ts` (conductor graph)
 
 ## Next up
 
-1. Task 1.3b — `src/simulation/unionFindNetlist.ts` (DSU nets + net-graph edges)
-2. Task 1.3c — `src/simulation/unionFindNetlist.ts` (conductor graph)
-3. Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
+1. Task 1.3c — `src/simulation/unionFindNetlist.ts` (conductor graph)
+2. Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
+3. Task 1.5a — `src/simulation/faultValidator.ts`
 
 ## Done
 
@@ -50,6 +50,11 @@ Task 1.3b — `src/simulation/unionFindNetlist.ts` (DSU nets + net-graph edges)
   - Tests: 24 new tests passing (76 total in `breadboardGrid.test.ts`; 178 total across 8 test files).
   - Scope: Canonical strip ID generation (`getStripId`) for MAIN (`:A` / `:B` with center gap, `:ALL` without gap) and rails (`:<region>:<segIndex>`), with null handling and fast-check equivalence property against `areHolesInSameStrip`.
   - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass, with zero changes to `src/types/**`.
+- **Task 1.3b — `src/simulation/unionFindNetlist.ts` (DSU nets + net-graph edges)** (Status: Done)
+  - Files created/updated: `src/utils/breadboardGrid.ts` (`formatPinAddress`, `pinRefToAddress`), `src/utils/breadboardGrid.test.ts`, `src/simulation/unionFindNetlist.ts`, `src/simulation/unionFindNetlist.test.ts`.
+  - Tests: 17 new tests passing (`breadboardGrid.test.ts` +5 = 81 total; `unionFindNetlist.test.ts` 12; 195 total across 9 test files).
+  - Scope: Pure DSU net builder over zero-resistance conductors (wires, breadboard strips/rails, internalNetGroup, mounted pins) and net-graph edge extraction without switch-state input.
+  - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**`.
 
 ## Blocked / needs my input
 
@@ -70,7 +75,7 @@ _(none)_
 | 1.2c | `utils/breadboardGrid.ts`                                        | **Done**    | 52/52 | breadboardGrid.test.ts (1.2c-i, 1.2c-ii, 1.2c-iii all complete)                  |
 | 1.2d | `utils/manifestValidation.ts`, `test/fixtures.ts`                | **Done**    | 48/48 | `manifestValidation.test.ts` (36), `fixtures.test.ts` (12)                        |
 | 1.3a | `utils/breadboardGrid.ts` (`getStripId`)                         | **Done**    | 24/24 | breadboardGrid.test.ts (76 total across file)                                    |
-| 1.3b | `unionFindNetlist.ts` (DSU nets + net-graph edges)               | Not started |       |                                                                                  |
+| 1.3b | `unionFindNetlist.ts` (DSU nets + net-graph edges)               | **Done**    | 17/17 | `unionFindNetlist.test.ts` (12) + `breadboardGrid.test.ts` (+5)                  |
 | 1.3c | `unionFindNetlist.ts` (conductor graph)                          | Not started |       |                                                                                  |
 | 1.4  | `dcNodalSolver.ts` (criteria a–i)                                | Not started |       |                                                                                  |
 | 1.5a | `faultValidator.ts`                                              | Not started |       |                                                                                  |
@@ -295,6 +300,12 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-11-27 | Canonical fixture numbers locked (LED: vf 2.0, rdOhm 20, imaxMa 20; Supply: 5V, 0.1 ohm, 1000 mA; GPIO: 25 ohm, 5V, 5.5V, 40 mA; MCU rails: 5V/0.1/500, 3.3V/0.1/150; Pushbutton: 0.1 ohm; Pot: 10k; Resistor: 220)                                                              | Protects solver, fault, and behavior tests against numerical drift                                           | fixtures.ts                |
 | 2026-11-27 | SOURCE.internalOhm vs POWER_OUT.internalOhm duplicated on supply, both set to 0.1 ohm                                                                                                                                                                                                | Both fields exist in circuit types; solver task 1.4 will clarify precedence                                  | fixtures.ts                |
 | 2026-11-29 | Strip ID format: strip:<boardId>:MAIN:<col>:A/B (or :ALL without gap) and strip:<boardId>:<region>:<segIndex>, produced by breadboardGrid.getStripId (single source of truth)                                                                                                      | Single source of truth for conductor graph and current flow strip identification (ARCHITECTURE §5.5, §5.6.1) | breadboardGrid.ts          |
+| 2026-12-02 | `buildNets(snapshot, getDef, topologyEpoch)` returns `NetBuildResult`, never throws, and records `NetBuildIssue[]` while skipping offending items                                                                                                                                   | Pure Tier 1 net builder must be resilient to partial/invalid snapshots                                       | unionFindNetlist.ts        |
+| 2026-12-02 | Net ordering: addresses inside each net sorted ascending via plain code-unit `<` / `>`, nets sorted by smallest address, contiguous `netIndex` from 0, `netId = "net_<index>"`                                                                                                      | Deterministic cross-locale ordering and stable net IDs                                                       | unionFindNetlist.ts        |
+| 2026-12-02 | Net graph edge set and roles: `TWO_TERMINAL`, `LED_FORWARD`, `SWITCH_CONTACT`, `POT_A_WIPER`, `POT_WIPER_B`, `SOURCE`, `MOTOR`, `LOAD_VCC_GND`; self-loop edges (`netA === netB`) kept; edges sorted ascending by `edgeId`                                                           | Preserves component direction and shorted-part edges for DC solver                                           | unionFindNetlist.ts        |
+| 2026-12-02 | `NetEdgeRole`, `NetGraphEdge`, `NetBuildIssueCode`, `NetBuildIssue`, `NetBuildResult` live in `unionFindNetlist.ts` (zero changes to `src/types/**`)                                                                                                                                | Keeps `src/types/**` frozen to core contracts                                                                | unionFindNetlist.ts        |
+| 2026-12-02 | `formatPinAddress` and `pinRefToAddress` live in `breadboardGrid.ts`                                                                                                                                                                                                                | Single canonical module for pin and hole address formatting                                                  | breadboardGrid.ts          |
+| 2026-12-02 | `buildNets` takes no switch-state input; `SWITCH` terminals stay unmerged in DSU and emit `SWITCH_CONTACT` edges                                                                                                                                                                    | Tier 2 `setInputState` updates re-solve without rebuilding DSU nets (RULES #10)                              | unionFindNetlist.ts        |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -317,4 +328,4 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 
 ## Open issues
 
-- _(none)_
+- `MCU`, `ACTUATOR_MOTOR_DRIVER`, and signal-pin edges are deferred from `buildNets` in Task 1.3b (to be addressed in later solver/behavioral tasks).

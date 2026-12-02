@@ -10,12 +10,14 @@ import type {
   GridSpec,
   HoleCoord,
   PinDefinition,
+  PinRef,
 } from "@/types/circuit";
 import {
   ANCHOR_TIE_EPS_M,
   areHolesInSameStrip,
   CENTER_GAP_EXTRA_PITCHES,
   formatHoleAddress,
+  formatPinAddress,
   getStripId,
   HIT_RADIUS_PITCHES,
   holeToLocal,
@@ -24,6 +26,7 @@ import {
   mountedPinAddresses,
   nearestHoleLocal,
   parseHoleAddress,
+  pinRefToAddress,
   QuarterTurns,
   RAIL_OFFSET_PITCHES,
   RAIL_SEGMENT_GAP_EXTRA_PITCHES,
@@ -1621,6 +1624,45 @@ describe("getStripId (1.3a)", () => {
         }),
         { seed: 999, numRuns: 300 }
       );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 1.3b: formatPinAddress and pinRefToAddress
+  // ---------------------------------------------------------------------------
+  describe("1.3b: formatPinAddress and pinRefToAddress", () => {
+    it("formats valid instanceId and pinId as <instanceId>:<pinId>", () => {
+      expect(formatPinAddress("uno_a1b2", "D13")).toBe("uno_a1b2:D13");
+    });
+
+    it("throws on ':' in instanceId or pinId", () => {
+      expect(() => formatPinAddress("uno:bad", "D13")).toThrow(/instanceId/);
+      expect(() => formatPinAddress("uno_a1b2", "D:13")).toThrow(/pinId/);
+    });
+
+    it("throws on empty instanceId or pinId", () => {
+      expect(() => formatPinAddress("", "D13")).toThrow(/instanceId/);
+      expect(() => formatPinAddress("uno_a1b2", "")).toThrow(/pinId/);
+    });
+
+    it("converts pinRefToAddress for both PIN and HOLE kinds", () => {
+      const pinRef: PinRef = { kind: "PIN", instanceId: "uno_a1b2", pinId: "D13" };
+      expect(pinRefToAddress(pinRef)).toBe("uno_a1b2:D13");
+
+      const holeRef: PinRef = {
+        kind: "HOLE",
+        boardId: "bb_1",
+        hole: { region: "MAIN", col: 12, row: 0 },
+      };
+      expect(pinRefToAddress(holeRef)).toBe("bb_1:MAIN:12:0");
+    });
+
+    it("ensures a PIN address never equals a HOLE address (2 segments vs 4 segments)", () => {
+      const pinAddr = formatPinAddress("uno_a1b2", "D13");
+      const holeAddr = formatHoleAddress("uno_a1b2", { region: "MAIN", col: 12, row: 0 });
+      expect(pinAddr).not.toBe(holeAddr);
+      expect(pinAddr.split(":")).toHaveLength(2);
+      expect(holeAddr.split(":")).toHaveLength(4);
     });
   });
 });

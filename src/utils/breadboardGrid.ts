@@ -32,6 +32,7 @@ import type {
   HoleCoord,
   PinAddress,
   PinDefinition,
+  PinRef,
   SafeId,
 } from "@/types/circuit";
 import { SAFE_ID_REGEX } from "@/types/persistence";
@@ -988,4 +989,36 @@ export function mountedFootprintAabb(
 
   return translateAabbXZ(rotatedAboutPivot, dx, dz);
 }
+
+// ---------------------------------------------------------------------------
+// 1.3b: Pin address formatting and PinRef conversion
+// ---------------------------------------------------------------------------
+
+/**
+ * Formats a component pin address into canonical PinAddress form:
+ * "<instanceId>:<pinId>".
+ * Throws if either instanceId or pinId fails SAFE_ID_REGEX.
+ */
+export function formatPinAddress(instanceId: SafeId, pinId: SafeId): PinAddress {
+  if (!SAFE_ID_REGEX.test(instanceId)) {
+    throw new Error(`Invalid instanceId for pin address: "${instanceId}"`);
+  }
+  if (!SAFE_ID_REGEX.test(pinId)) {
+    throw new Error(`Invalid pinId for pin address: "${pinId}"`);
+  }
+  return `${instanceId}:${pinId}`;
+}
+
+/**
+ * Resolves a PinRef union to its canonical PinAddress.
+ * - PIN: formatPinAddress(ref.instanceId, ref.pinId)
+ * - HOLE: formatHoleAddress(ref.boardId, ref.hole)
+ */
+export function pinRefToAddress(ref: PinRef): PinAddress {
+  if (ref.kind === "PIN") {
+    return formatPinAddress(ref.instanceId, ref.pinId);
+  }
+  return formatHoleAddress(ref.boardId, ref.hole);
+}
+
 
