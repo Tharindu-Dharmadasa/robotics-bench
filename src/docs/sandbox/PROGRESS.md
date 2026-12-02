@@ -9,13 +9,13 @@
 
 ## Building now
 
-Task 1.3c — `src/simulation/unionFindNetlist.ts` (conductor graph)
+Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
 
 ## Next up
 
-1. Task 1.3c — `src/simulation/unionFindNetlist.ts` (conductor graph)
-2. Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
-3. Task 1.5a — `src/simulation/faultValidator.ts`
+1. Task 1.4 — `src/simulation/dcNodalSolver.ts` (criteria a–i)
+2. Task 1.5a — `src/simulation/faultValidator.ts`
+3. Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
 
 ## Done
 
@@ -55,6 +55,11 @@ Task 1.3c — `src/simulation/unionFindNetlist.ts` (conductor graph)
   - Tests: 17 new tests passing (`breadboardGrid.test.ts` +5 = 81 total; `unionFindNetlist.test.ts` 12; 195 total across 9 test files).
   - Scope: Pure DSU net builder over zero-resistance conductors (wires, breadboard strips/rails, internalNetGroup, mounted pins) and net-graph edge extraction without switch-state input.
   - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**`.
+- **Task 1.3c — `src/simulation/unionFindNetlist.ts` (conductor graph)** (Status: Done)
+  - Files updated: `src/simulation/unionFindNetlist.ts`, `src/simulation/unionFindNetlist.test.ts`.
+  - Tests: 6 new tests passing (`unionFindNetlist.test.ts` 18 total; 201 total across 9 test files).
+  - Scope: Added `ConductorEdge` (`ConductorWireEdge` | `ConductorStripEdge`) and `conductorEdges` to `NetBuildResult`—one edge per accepted `JumperWire` and `k - 1` chain edges per breadboard strip with `k >= 2` occupied holes sorted in numeric `(col, row)` hole order; deterministic ordering by `wireId` and `(stripId, chainIndex)` numerically.
+  - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**`.
 
 ## Blocked / needs my input
 
@@ -76,7 +81,7 @@ _(none)_
 | 1.2d | `utils/manifestValidation.ts`, `test/fixtures.ts`                | **Done**    | 48/48 | `manifestValidation.test.ts` (36), `fixtures.test.ts` (12)                        |
 | 1.3a | `utils/breadboardGrid.ts` (`getStripId`)                         | **Done**    | 24/24 | breadboardGrid.test.ts (76 total across file)                                    |
 | 1.3b | `unionFindNetlist.ts` (DSU nets + net-graph edges)               | **Done**    | 17/17 | `unionFindNetlist.test.ts` (12) + `breadboardGrid.test.ts` (+5)                  |
-| 1.3c | `unionFindNetlist.ts` (conductor graph)                          | Not started |       |                                                                                  |
+| 1.3c | `unionFindNetlist.ts` (conductor graph)                          | **Done**    | 6/6   | `unionFindNetlist.test.ts` (18 total across file)                                |
 | 1.4  | `dcNodalSolver.ts` (criteria a–i)                                | Not started |       |                                                                                  |
 | 1.5a | `faultValidator.ts`                                              | Not started |       |                                                                                  |
 | 1.5b | `behavioralEngine.ts` (tiers, fixed-step, lifecycle)             | Not started |       |                                                                                  |
@@ -306,6 +311,10 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-02 | `NetEdgeRole`, `NetGraphEdge`, `NetBuildIssueCode`, `NetBuildIssue`, `NetBuildResult` live in `unionFindNetlist.ts` (zero changes to `src/types/**`)                                                                                                                                | Keeps `src/types/**` frozen to core contracts                                                                | unionFindNetlist.ts        |
 | 2026-12-02 | `formatPinAddress` and `pinRefToAddress` live in `breadboardGrid.ts`                                                                                                                                                                                                                | Single canonical module for pin and hole address formatting                                                  | breadboardGrid.ts          |
 | 2026-12-02 | `buildNets` takes no switch-state input; `SWITCH` terminals stay unmerged in DSU and emit `SWITCH_CONTACT` edges                                                                                                                                                                    | Tier 2 `setInputState` updates re-solve without rebuilding DSU nets (RULES #10)                              | unionFindNetlist.ts        |
+| 2026-12-02 | "Hole order" for strip chains = numeric `(col, row)` order, never address-string order                                                                                                                                                                                              | Prevents lexicographic misordering (e.g. `10` before `2`)                                                    | unionFindNetlist.ts        |
+| 2026-12-02 | A strip with fewer than 2 occupied holes emits no conductor edge                                                                                                                                                                                                                    | Single-hole or empty strips have no two occupied endpoints to connect                                        | unionFindNetlist.ts        |
+| 2026-12-02 | A strip with `k` occupied holes emits `k - 1` chain edges, each carrying `stripId` (§5.6.1 says "one edge per strip", and this is the chosen interpretation of "a chain through occupied holes"; Task 1.4's spanning-tree step must not assume exactly one edge per strip)            | Preserves all occupied holes along a strip in BFS spanning tree construction                                 | unionFindNetlist.ts        |
+| 2026-12-02 | Conductor graph is a flat `conductorEdges` array on `NetBuildResult`, with each edge carrying `netIndex` so Task 1.4 can group them per net                                                                                                                                        | Consistent with `edges: NetGraphEdge[]` and ready for per-net BFS in 1.4                                     | unionFindNetlist.ts        |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 

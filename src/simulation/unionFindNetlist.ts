@@ -75,10 +75,32 @@ export interface NetBuildIssue {
   reason?: string;
 }
 
+export interface ConductorWireEdge {
+  kind: "WIRE";
+  edgeId: string;
+  wireId: SafeId;
+  addressA: PinAddress;
+  addressB: PinAddress;
+  netIndex: number;
+}
+
+export interface ConductorStripEdge {
+  kind: "STRIP";
+  edgeId: string;
+  stripId: string;
+  chainIndex: number;
+  addressA: PinAddress;
+  addressB: PinAddress;
+  netIndex: number;
+}
+
+export type ConductorEdge = ConductorWireEdge | ConductorStripEdge;
+
 export interface NetBuildResult {
   nets: NetDescriptor[];
   netIndexByAddress: ReadonlyMap<PinAddress, number>;
   edges: NetGraphEdge[];
+  conductorEdges: ConductorEdge[];
   issues: NetBuildIssue[];
 }
 
@@ -449,6 +471,7 @@ export function buildNets(
 
   // 4. Wires
   const seenWireIds = new Set<SafeId>();
+  const acceptedWires: Array<{ wireId: SafeId; addressA: PinAddress; addressB: PinAddress }> = [];
   for (const wire of snapshot.wires) {
     if (!SAFE_ID_REGEX.test(wire.id)) {
       issues.push({
@@ -491,10 +514,18 @@ export function buildNets(
     }
 
     dsu.union(fromRes.address, toRes.address);
+    acceptedWires.push({
+      wireId: wire.id,
+      addressA: fromRes.address,
+      addressB: toRes.address,
+    });
   }
 
   // 5. Strips: per board, group occupied holes by getStripId; union all holes in a group
-  const holesByStrip = new Map<string, PinAddress[]>();
+  const holesByStrip = new Map<
+    string,
+    Array<{ address: PinAddress; col: number; row: number }>
+  >();
   for (const holeAddr of occupiedHoles) {
     const parsed = parseHoleAddress(holeAddr);
     if (parsed) {
@@ -507,7 +538,11 @@ export function buildNets(
             list = [];
             holesByStrip.set(stripId, list);
           }
-          list.push(holeAddr);
+          list.push({
+            address: holeAddr,
+            col: parsed.hole.col,
+            row: parsed.hole.row,
+          });
         }
       }
     }
@@ -515,7 +550,7 @@ export function buildNets(
   for (const holeList of holesByStrip.values()) {
     if (holeList.length > 1) {
       for (let i = 1; i < holeList.length; i++) {
-        dsu.union(holeList[0], holeList[i]);
+        dsu.union(holeList[0].address, holeList[i].address);
       }
     }
   }
@@ -623,10 +658,65 @@ export function buildNets(
 
   edges.sort((e1, e2) => compareCodeUnits(e1.edgeId, e2.edgeId));
 
+  // 8. Conductor graph construction (wires + breadboard strip chains)
+  const conductorEdges: ConductorEdge[] = [];
+
+  for (const w of acceptedWires) {
+    const netIndex = netIndexByAddress.get(w.addressA);
+    if (netIndex !== undefined) {
+      conductorEdges.push({
+        kind: "WIRE",
+        edgeId: w.wireId,
+        wireId: w.wireId,
+        addressA: w.addressA,
+        addressB: w.addressB,
+        netIndex,
+      });
+    }
+  }
+
+  for (const [stripId, holeList] of holesByStrip.entries()) {
+    if (holeList.length < 2) {
+      continue;
+    }
+    holeList.sort((a, b) => a.col - b.col || a.row - b.row);
+    const netIndex = netIndexByAddress.get(holeList[0].address);
+    if (netIndex === undefined) {
+      continue;
+    }
+    for (let i = 0; i < holeList.length - 1; i++) {
+      conductorEdges.push({
+        kind: "STRIP",
+        edgeId: `${stripId}:${i}`,
+        stripId,
+        chainIndex: i,
+        addressA: holeList[i].address,
+        addressB: holeList[i + 1].address,
+        netIndex,
+      });
+    }
+  }
+
+  conductorEdges.sort((a, b) => {
+    if (a.kind !== b.kind) {
+      return a.kind === "WIRE" ? -1 : 1;
+    }
+    if (a.kind === "WIRE" && b.kind === "WIRE") {
+      return compareCodeUnits(a.wireId, b.wireId);
+    }
+    if (a.kind === "STRIP" && b.kind === "STRIP") {
+      const stripCmp = compareCodeUnits(a.stripId, b.stripId);
+      if (stripCmp !== 0) return stripCmp;
+      return a.chainIndex - b.chainIndex;
+    }
+    return 0;
+  });
+
   return {
     nets,
     netIndexByAddress,
     edges,
+    conductorEdges,
     issues,
   };
 }

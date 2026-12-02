@@ -24,7 +24,7 @@ import {
   makeUnoLike,
 } from "../test/fixtures";
 import { isManifestValid } from "../utils/manifestValidation";
-import { formatHoleAddress, formatPinAddress } from "../utils/breadboardGrid";
+import { formatHoleAddress, formatPinAddress, getStripId } from "../utils/breadboardGrid";
 import { buildNets } from "./unionFindNetlist";
 
 // ---------------------------------------------------------------------------
@@ -920,5 +920,309 @@ describe("unionFindNetlist buildNets (1.3b)", () => {
     expect(resEdge.netB).toBe(netMid);
     expect(ledEdge.netA).toBe(netMid);
     expect(ledEdge.netB).toBe(netNeg);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 1.3c: Conductor Graph
+// ---------------------------------------------------------------------------
+
+describe("buildNets (Task 1.3c - conductor graph)", () => {
+  it("(1) wire edges preserve wireId, endpoints, and netIndex", () => {
+    const bbDef = makeBreadboard();
+    const supDef = makeSupply5V();
+    const rDef = makeResistor();
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        makeDeskPart("bb1", FIXTURE.DEFAULT_ID_BREADBOARD, 0, 0),
+        makeDeskPart("sup1", FIXTURE.DEFAULT_ID_SUPPLY, -0.2, 0),
+        makeDeskPart("r1", FIXTURE.DEFAULT_ID_RESISTOR, 0.2, 0),
+      ],
+      wires: [
+        {
+          id: "w_pin_pin",
+          from: { kind: "PIN", instanceId: "sup1", pinId: "POS" },
+          to: { kind: "PIN", instanceId: "r1", pinId: "A" },
+          color: "#ff0000",
+        },
+        {
+          id: "w_pin_hole",
+          from: { kind: "PIN", instanceId: "r1", pinId: "B" },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 3, row: 1 } },
+          color: "#00ff00",
+        },
+        {
+          id: "w_hole_hole",
+          from: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 8, row: 0 } },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "TOP_NEG", col: 2, row: 0 } },
+          color: "#000000",
+        },
+      ],
+    };
+
+    const res = buildNets(snapshot, makeRegistry([bbDef, supDef, rDef]), 1);
+    expect(res.issues).toEqual([]);
+
+    const wireEdges = res.conductorEdges.filter((e) => e.kind === "WIRE");
+    expect(wireEdges).toHaveLength(3);
+    expect(wireEdges.map((e) => e.wireId)).toEqual(["w_hole_hole", "w_pin_hole", "w_pin_pin"]);
+
+    const ePinPin = wireEdges.find((e) => e.wireId === "w_pin_pin")!;
+    expect(ePinPin.addressA).toBe("sup1:POS");
+    expect(ePinPin.addressB).toBe("r1:A");
+    expect(ePinPin.netIndex).toBe(res.netIndexByAddress.get("sup1:POS"));
+
+    const ePinHole = wireEdges.find((e) => e.wireId === "w_pin_hole")!;
+    expect(ePinHole.addressA).toBe("r1:B");
+    expect(ePinHole.addressB).toBe(formatHoleAddress("bb1", { region: "MAIN", col: 3, row: 1 }));
+    expect(ePinHole.netIndex).toBe(res.netIndexByAddress.get("r1:B"));
+
+    const eHoleHole = wireEdges.find((e) => e.wireId === "w_hole_hole")!;
+    expect(eHoleHole.addressA).toBe(formatHoleAddress("bb1", { region: "MAIN", col: 8, row: 0 }));
+    expect(eHoleHole.addressB).toBe(formatHoleAddress("bb1", { region: "TOP_NEG", col: 2, row: 0 }));
+    expect(eHoleHole.netIndex).toBe(res.netIndexByAddress.get(eHoleHole.addressA));
+  });
+
+  it("(2) strip edges preserve stripId from getStripId (MAIN & rail) and single-hole strips emit no edge", () => {
+    const bbDef = makeBreadboard();
+    if (bbDef.model.kind !== "BREADBOARD") throw new Error("expected breadboard");
+    const grid = bbDef.model.grid;
+    const supDef = makeSupply5V();
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        makeDeskPart("bb1", FIXTURE.DEFAULT_ID_BREADBOARD, 0, 0),
+        makeDeskPart("sup1", FIXTURE.DEFAULT_ID_SUPPLY, -0.2, 0),
+      ],
+      wires: [
+        // Two holes in MAIN col 5 side A (rows 1 and 4)
+        {
+          id: "w1",
+          from: { kind: "PIN", instanceId: "sup1", pinId: "POS" },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 5, row: 4 } },
+          color: "#ff0000",
+        },
+        {
+          id: "w2",
+          from: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 5, row: 1 } },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "TOP_POS", col: 0, row: 0 } },
+          color: "#ff0000",
+        },
+        // Second hole in TOP_POS segment 0 (col 12) + single isolated hole in MAIN col 20 side A
+        {
+          id: "w3",
+          from: { kind: "HOLE", boardId: "bb1", hole: { region: "TOP_POS", col: 12, row: 0 } },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 20, row: 2 } },
+          color: "#ff0000",
+        },
+      ],
+    };
+
+    const res = buildNets(snapshot, makeRegistry([bbDef, supDef]), 1);
+    expect(res.issues).toEqual([]);
+
+    const expectedMainStripId = getStripId(grid, "bb1", { region: "MAIN", col: 5, row: 1 })!;
+    const expectedRailStripId = getStripId(grid, "bb1", { region: "TOP_POS", col: 0, row: 0 })!;
+    const singleHoleStripId = getStripId(grid, "bb1", { region: "MAIN", col: 20, row: 2 })!;
+
+    const stripEdges = res.conductorEdges.filter((e) => e.kind === "STRIP");
+    expect(stripEdges).toHaveLength(2);
+
+    const mainEdge = stripEdges.find((e) => e.stripId === expectedMainStripId);
+    expect(mainEdge).toBeDefined();
+    expect(mainEdge!.addressA).toBe(formatHoleAddress("bb1", { region: "MAIN", col: 5, row: 1 }));
+    expect(mainEdge!.addressB).toBe(formatHoleAddress("bb1", { region: "MAIN", col: 5, row: 4 }));
+
+    const railEdge = stripEdges.find((e) => e.stripId === expectedRailStripId);
+    expect(railEdge).toBeDefined();
+    expect(railEdge!.addressA).toBe(formatHoleAddress("bb1", { region: "TOP_POS", col: 0, row: 0 }));
+    expect(railEdge!.addressB).toBe(formatHoleAddress("bb1", { region: "TOP_POS", col: 12, row: 0 }));
+
+    expect(stripEdges.some((e) => e.stripId === singleHoleStripId)).toBe(false);
+  });
+
+  it("(3) strip with 12 occupied holes chains only occupied holes in numeric hole order and sorts chainIndex >= 10 numerically", () => {
+    const bbDef = makeBreadboard();
+    if (bbDef.model.kind !== "BREADBOARD") throw new Error("expected breadboard");
+    const grid = bbDef.model.grid;
+    const supDef = makeSupply5V();
+
+    // 12 non-contiguous cols in TOP_POS segment 0 (cols 0..24), provided out of order
+    const occupiedCols = [15, 2, 11, 0, 10, 4, 8, 3, 12, 6, 9, 5];
+    const sortedCols = [...occupiedCols].sort((a, b) => a - b);
+
+    const wires: JumperWire[] = occupiedCols.map((col, idx) => ({
+      id: `w_${String(idx).padStart(2, "0")}`,
+      from: { kind: "PIN", instanceId: "sup1", pinId: idx % 2 === 0 ? "POS" : "NEG" },
+      to: { kind: "HOLE", boardId: "bb1", hole: { region: "TOP_POS", col, row: 0 } },
+      color: "#ff0000",
+    }));
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        makeDeskPart("bb1", FIXTURE.DEFAULT_ID_BREADBOARD, 0, 0),
+        makeDeskPart("sup1", FIXTURE.DEFAULT_ID_SUPPLY, -0.2, 0),
+      ],
+      wires,
+    };
+
+    const res = buildNets(snapshot, makeRegistry([bbDef, supDef]), 1);
+    expect(res.issues).toEqual([]);
+
+    const expectedStripId = getStripId(grid, "bb1", { region: "TOP_POS", col: 0, row: 0 })!;
+    const stripEdges = res.conductorEdges.filter(
+      (e) => e.kind === "STRIP" && e.stripId === expectedStripId
+    );
+
+    // 12 occupied holes => 11 chain edges (indices 0..10)
+    expect(stripEdges).toHaveLength(11);
+    expect(stripEdges.map((e) => (e.kind === "STRIP" ? e.chainIndex : -1))).toEqual([
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+
+    for (let i = 0; i < sortedCols.length - 1; i++) {
+      expect(stripEdges[i].addressA).toBe(
+        formatHoleAddress("bb1", { region: "TOP_POS", col: sortedCols[i], row: 0 })
+      );
+      expect(stripEdges[i].addressB).toBe(
+        formatHoleAddress("bb1", { region: "TOP_POS", col: sortedCols[i + 1], row: 0 })
+      );
+    }
+  });
+
+  it("(4) single strip with one mounted component pin and one wire lead includes both in its chain", () => {
+    const bbDef = makeBreadboard();
+    if (bbDef.model.kind !== "BREADBOARD") throw new Error("expected breadboard");
+    const grid = bbDef.model.grid;
+    const supDef = makeSupply5V();
+    const rDef = makeResistor();
+
+    // Resistor mounted at MAIN col 10 row 0 (A -> col 10 row 0, B -> col 14 row 0)
+    // Wire lands at MAIN col 10 row 4 (same strip as r1:A)
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        makeDeskPart("bb1", FIXTURE.DEFAULT_ID_BREADBOARD, 0, 0),
+        makeDeskPart("sup1", FIXTURE.DEFAULT_ID_SUPPLY, -0.2, 0),
+        makeBoardMountedPart("r1", FIXTURE.DEFAULT_ID_RESISTOR, "bb1", "MAIN", 10, 0, 0),
+      ],
+      wires: [
+        {
+          id: "w_sup_r1",
+          from: { kind: "PIN", instanceId: "sup1", pinId: "POS" },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 10, row: 4 } },
+          color: "#ff0000",
+        },
+      ],
+    };
+
+    const res = buildNets(snapshot, makeRegistry([bbDef, supDef, rDef]), 1);
+    expect(res.issues).toEqual([]);
+
+    const stripId = getStripId(grid, "bb1", { region: "MAIN", col: 10, row: 0 })!;
+    const stripEdges = res.conductorEdges.filter((e) => e.kind === "STRIP");
+    expect(stripEdges).toHaveLength(1);
+    expect(stripEdges[0].stripId).toBe(stripId);
+    expect(stripEdges[0].addressA).toBe(
+      formatHoleAddress("bb1", { region: "MAIN", col: 10, row: 0 })
+    );
+    expect(stripEdges[0].addressB).toBe(
+      formatHoleAddress("bb1", { region: "MAIN", col: 10, row: 4 })
+    );
+  });
+
+  it("(5) deterministic conductorEdges ordering independent of input array order and netIndex invariant holds", () => {
+    const bbDef = makeBreadboard();
+    const supDef = makeSupply5V();
+    const rDef = makeResistor();
+    const ledDef = makeLed();
+
+    const components: PlacedComponent[] = [
+      makeDeskPart("bb1", FIXTURE.DEFAULT_ID_BREADBOARD, 0, 0),
+      makeDeskPart("sup1", FIXTURE.DEFAULT_ID_SUPPLY, -0.2, 0),
+      makeBoardMountedPart("r1", FIXTURE.DEFAULT_ID_RESISTOR, "bb1", "MAIN", 10, 0, 0),
+      makeBoardMountedPart("led1", FIXTURE.DEFAULT_ID_LED, "bb1", "MAIN", 14, 2, 0),
+    ];
+    const wires: JumperWire[] = [
+      {
+        id: "w_pos",
+        from: { kind: "PIN", instanceId: "sup1", pinId: "POS" },
+        to: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 10, row: 4 } },
+        color: "#ff0000",
+      },
+      {
+        id: "w_neg",
+        from: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 15, row: 4 } },
+        to: { kind: "PIN", instanceId: "sup1", pinId: "NEG" },
+        color: "#000000",
+      },
+    ];
+
+    const getDef = makeRegistry([bbDef, supDef, rDef, ledDef]);
+    const res1 = buildNets({ components, wires }, getDef, 1);
+    const res2 = buildNets(
+      { components: [...components].reverse(), wires: [...wires].reverse() },
+      getDef,
+      1
+    );
+
+    expect(res1.conductorEdges).toEqual(res2.conductorEdges);
+    expect(res1.conductorEdges.length).toBeGreaterThan(0);
+
+    // Invariant: both endpoints of every conductor edge share the same netIndex
+    for (const edge of res1.conductorEdges) {
+      expect(res1.netIndexByAddress.get(edge.addressA)).toBe(edge.netIndex);
+      expect(res1.netIndexByAddress.get(edge.addressB)).toBe(edge.netIndex);
+    }
+  });
+
+  it("(6) invalid or skipped items emit NO conductor edge and DSU/net-graph remain unchanged from 1.3b", () => {
+    const bbDef = makeBreadboard();
+    const supDef = makeSupply5V();
+    const rDef = makeResistor();
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        makeDeskPart("bb1", FIXTURE.DEFAULT_ID_BREADBOARD, 0, 0),
+        makeDeskPart("sup1", FIXTURE.DEFAULT_ID_SUPPLY, -0.2, 0),
+        makeBoardMountedPart("r_bad_board", FIXTURE.DEFAULT_ID_RESISTOR, "missing_bb", "MAIN", 1, 0, 0),
+      ],
+      wires: [
+        {
+          id: "w_valid",
+          from: { kind: "PIN", instanceId: "sup1", pinId: "POS" },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 2, row: 0 } },
+          color: "#ff0000",
+        },
+        {
+          id: "w_valid",
+          from: { kind: "PIN", instanceId: "sup1", pinId: "NEG" },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 2, row: 1 } },
+          color: "#000000",
+        },
+        {
+          id: "w_oob",
+          from: { kind: "PIN", instanceId: "sup1", pinId: "NEG" },
+          to: { kind: "HOLE", boardId: "bb1", hole: { region: "MAIN", col: 999, row: 0 } },
+          color: "#000000",
+        },
+        {
+          id: "w_bad_board",
+          from: { kind: "PIN", instanceId: "sup1", pinId: "NEG" },
+          to: { kind: "HOLE", boardId: "bad:id", hole: { region: "MAIN", col: 2, row: 2 } },
+          color: "#000000",
+        },
+      ],
+    };
+
+    const res = buildNets(snapshot, makeRegistry([bbDef, supDef, rDef]), 1);
+    expect(res.issues.length).toBeGreaterThan(0);
+
+    // Only w_valid (the first one) should be in conductorEdges; no strip edge because col 2 has only 1 occupied hole
+    expect(res.conductorEdges).toHaveLength(1);
+    expect(res.conductorEdges[0].kind).toBe("WIRE");
+    if (res.conductorEdges[0].kind === "WIRE") {
+      expect(res.conductorEdges[0].wireId).toBe("w_valid");
+    }
   });
 });
