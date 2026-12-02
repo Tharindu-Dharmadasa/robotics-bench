@@ -9,13 +9,13 @@
 
 ## Building now
 
-Task 1.4b — `src/simulation/dcNodalSolver.ts` (conductor-graph current distribution, `flowSegments`, `pinInjectionsMa`, short classification, criteria g–h)
+Task 1.5a — `src/simulation/faultValidator.ts`
 
 ## Next up
 
-1. Task 1.4b — `src/simulation/dcNodalSolver.ts` (conductor distribution, flowSegments, short classification, criteria g–h)
-2. Task 1.5a — `src/simulation/faultValidator.ts`
-3. Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
+1. Task 1.5a — `src/simulation/faultValidator.ts`
+2. Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
+3. Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
 
 ## Done
 
@@ -65,6 +65,11 @@ Task 1.4b — `src/simulation/dcNodalSolver.ts` (conductor-graph current distrib
   - Tests: 10 new tests passing (`dcNodalSolver.test.ts` 10: criteria a, b, c, d, e, f, i, j, power-off, and fast-check property; 211 total across 10 test files).
   - Scope: Connected island partitioning (open switches, `Z` pins, and off LEDs do not bridge), reference-net selection (§5.6.3), Norton/resistive models with `MIN_OHM`/`GMIN` (§5.6.4), dense Gaussian elimination with partial pivoting, piecewise-linear LED iteration (cap 8), `netVoltages`, `netFloatingMask`, `branchCurrentsMa`, and `ledStates`.
   - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**` or `src/simulation/unionFindNetlist.ts`.
+- **Task 1.4b — `src/simulation/dcNodalSolver.ts` (conductor flow, shorts, criteria g–h)** (Status: Done)
+  - Files updated: `src/simulation/dcNodalSolver.ts`, `src/simulation/dcNodalSolver.test.ts`.
+  - Tests: 6 new tests passing (`dcNodalSolver.test.ts` 16 total: criteria g-1, g-2, h, a-flow, power-off, and fast-check property; 217 total across 10 test files).
+  - Scope: `pinInjectionsMa` (signed mA injected into each `PinAddress`), `flowSegments` (`CurrentFlowSegment[]` via deterministic per-net BFS spanning forest over `conductorEdges` + `branchCurrentsMa` component segments, `direction`, `normalizedSpeed`, `POWER`/`SIGNAL` `role`), and `shortedSourceIds` (active `SOURCE` classification via `rEqOhm <= SHORT_OHM` and `iSourceMa > maxMa`).
+  - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**`, `src/simulation/unionFindNetlist.ts`, or existing 1.4a tests.
 
 ## Blocked / needs my input
 
@@ -88,7 +93,7 @@ _(none)_
 | 1.3b | `unionFindNetlist.ts` (DSU nets + net-graph edges)               | **Done**    | 17/17 | `unionFindNetlist.test.ts` (12) + `breadboardGrid.test.ts` (+5)                  |
 | 1.3c | `unionFindNetlist.ts` (conductor graph)                          | **Done**    | 6/6   | `unionFindNetlist.test.ts` (18 total across file)                                |
 | 1.4a | `dcNodalSolver.ts` (solver core, criteria a–f, i, j)             | **Done**    | 10/10 | `dcNodalSolver.test.ts` (10)                                                     |
-| 1.4b | `dcNodalSolver.ts` (conductor flow, shorts, criteria g–h)        | Not started |       |                                                                                  |
+| 1.4b | `dcNodalSolver.ts` (conductor flow, shorts, criteria g–h)        | **Done**    | 6/6   | `dcNodalSolver.test.ts` (16 total across file)                                   |
 | 1.5a | `faultValidator.ts`                                              | Not started |       |                                                                                  |
 | 1.5b | `behavioralEngine.ts` (tiers, fixed-step, lifecycle)             | Not started |       |                                                                                  |
 | 1.6a | `worker.ts`, `engineClient.ts`                                   | Not started |       |                                                                                  |
@@ -327,6 +332,12 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-02 | Task 1.4 split into 1.4a (solver core + tests a–f, i, j, fast-check) and 1.4b (conductor distribution, `flowSegments`, `pinInjectionsMa`, short classification, tests g–h)                                                                                                          | Keeps pure nodal solver core separate from conductor-graph flow distribution                                 | `PROGRESS.md`              |
 | 2026-12-02 | Test (c) uses a test-only second LED (`vf = 3.0 V`, `rdOhm = 20 Ω`) defined inside `dcNodalSolver.test.ts`                                                                                                                                                                        | Preserves locked canonical fixture numbers in `src/test/fixtures.ts`                                         | `dcNodalSolver.test.ts`    |
 | 2026-12-02 | `normalizedSpeed` formula approved for 1.4b: `0` below `0.05 mA`, else `min(1, log10(1 + |I| / 0.05) / log10(1 + 1000 / 0.05))` (not implemented in 1.4a)                                                                                                                         | Explicit log-scaled `[0, 1]` speed curve for 1.4b current-flow segments                                      | `dcNodalSolver.ts` (1.4b)  |
+| 2026-12-02 | `segmentId` formats: wire edges use `wireId`, strip chain edges use `"<stripId>#<chainIndex>"`, component segments use `edge.edgeId` (`"<instanceId>:<pinA>-><pinB>"`)                                                                                                              | Matches `CurrentFlowSegment` / `CurrentFlowDescriptor` contracts and disambiguates strip chain edges         | `dcNodalSolver.ts`         |
+| 2026-12-02 | `CurrentFlowRole` rule in solver: default `"POWER"`; a net is `"SIGNAL"` if it contains any `GPIO`, `ANALOG_IN`, or `SIGNAL_IN` pin; wire/strip segments take their net's role; component segments are `"SIGNAL"` if either end net is `"SIGNAL"`, else `"POWER"` (never `"FAULT"`)     | `"FAULT"` role assignment belongs to Task 1.5 (`faultValidator.ts`)                                          | `dcNodalSolver.ts`         |
+| 2026-12-02 | Short classification scope & field: `shortedSourceIds: Set<SafeId>` on `DcSolveResult`; evaluates active `SOURCE` instances only (MCU rails deferred to 1.5a) using forward `iSourceMa > maxMa` and `rEqOhm = V_terminal / (iSourceMa / 1000) <= SHORT_OHM`                           | Plain solver output without `CircuitFault`, latching, or DSU pre-check (Task 1.5a)                           | `dcNodalSolver.ts`         |
+| 2026-12-02 | Deterministic BFS spanning forest & root residual: per conductor component, root = smallest `PinAddress` (code-unit order), incident edges visited sorted (`WIRE < STRIP`, `wireId`, `stripId`, `chainIndex`); root residual left at root without redistribution                    | Deterministic conductor distribution per §5.6.1 without inventing a redistribution rule                      | `dcNodalSolver.ts`         |
+| 2026-12-02 | Mounted pin -> hole matching: map `pinAddr` -> `holeAddr` via `mountedPinAddresses(...)` when seeding conductor-node injections if `pinAddr` is not itself a conductor node and `holeAddr` is; `pinInjectionsMa` remains keyed by `pinAddr`                                             | Bridges `PinAddress` injections to breadboard `HoleCoord` conductor edges                                    | `dcNodalSolver.ts`         |
+| 2026-12-02 | Pure solver contract: `solveDcNetwork` takes `pinDriveStates` (`HIGH`/`LOW`/`Z`/`PWM`) and no latch sets (`burntInstanceIds`, `damagedPinAddresses`, `latchedOverloadIds`, `trippedSourceIds`)                                                                                       | Keeps DC solver pure; fault latching and damage masking belong to Task 1.5                                   | `dcNodalSolver.ts`         |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -351,3 +362,4 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 
 - `MCU`, `ACTUATOR_MOTOR_DRIVER`, and signal-pin edges are deferred from `buildNets` in Task 1.3b (to be addressed in later solver/behavioral tasks).
 - PWM average DC modeling deferred to 1.5b; ARCHITECTURE has no formula; `OUTPUT_PWM` is treated as `Z`.
+- Known limitation (1.4b): if both `pinAddr` and `holeAddr` of a breadboard-mounted pin appear as conductor nodes (e.g., one wire targets `PIN` while a strip/wire targets `HOLE`), no conductor edge links them, so injections stay on `pinAddr` and strip edges through `holeAddr` read `0 mA`.

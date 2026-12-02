@@ -559,3 +559,358 @@ describe("dcNodalSolver (Task 1.4a)", () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Task 1.4b tests (conductor flow, KCL, short classification)
+// ---------------------------------------------------------------------------
+
+function makeTestPoint(id = "test_point_1"): ComponentDef {
+  return {
+    id,
+    name: "Test Point",
+    category: "PASSIVE",
+    modelVersion: 1,
+    modelUrl: "/models/test_point.glb",
+    modelScale: 1,
+    mountStyle: "DESK_FREE",
+    boundingBox: [0.01, 0.01, 0.01],
+    pins: [
+      {
+        id: "P",
+        label: "P",
+        type: "PASSIVE",
+        localPosition: [0, 0, 0],
+        normal: [0, 1, 0],
+        maxVoltage: 12,
+      },
+    ],
+    model: { kind: "GENERIC_PASSIVE", pinA: "P", pinB: "P_UNUSED", ohms: 1e6 },
+  };
+}
+
+describe("dcNodalSolver (Task 1.4b)", () => {
+  // (g-1) 3-pin net with two wires: sup1:POS --(w1)--> mid1:P --(w2)--> r1:A
+  //   mid1 is a test-only 1-pin GENERIC_PASSIVE defined in this file; it adds no branch on mid1:P
+  //   and does not modify locked fixture numbers.
+  //   Circuit: 5V (0.1 ohm) -> 220 ohm -> LED (vf=2.0, rd=20 ohm) -> GND
+  //   Arithmetic:
+  //     R_total = 0.1 + 220 + 20 = 240.1 ohm
+  //     I = (5.0 - 2.0) / 240.1 = 0.0124947938359 A = 12.4947938 mA
+  //   KCL convention at each address:
+  //     Sum of signed segment currents leaving the address (wire/strip segments where fromAddress===addr
+  //     minus wire/strip segments where toAddress===addr), minus pinInjectionsMa(addr) == 0 within 1e-4 mA
+  //     (equivalently: sum(leaving conductor currents) - pinInjectionsMa(addr) == 0, because
+  //     pinInjectionsMa(addr) is current injected INTO the net/conductor at addr).
+  it("(g-1) 3-pin net with two wires satisfies KCL at every address and carries signed +12.495 mA", () => {
+    const supply = makeSupply5V();
+    const tp = makeTestPoint();
+    const resistor = makeResistor();
+    const led = makeLed();
+    const getDef = makeRegistry([supply, tp, resistor, led]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("sup1", supply.id),
+        deskComp("mid1", tp.id),
+        deskComp("r1", resistor.id),
+        deskComp("led1", led.id),
+      ],
+      wires: [
+        wire("w1", "sup1", "POS", "mid1", "P"),
+        wire("w2", "mid1", "P", "r1", "A"),
+        wire("w3", "r1", "B", "led1", "A"),
+        wire("w4", "led1", "K", "sup1", "NEG"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+    });
+
+    const expectedIMa = ((5.0 - 2.0) / 240.1) * 1000;
+    const segW1 = result.flowSegments.find((s) => s.segmentId === "w1");
+    const segW2 = result.flowSegments.find((s) => s.segmentId === "w2");
+    expect(segW1).toBeDefined();
+    expect(segW2).toBeDefined();
+    expect(segW1!.currentMa).toBeCloseTo(expectedIMa, 3);
+    expect(segW2!.currentMa).toBeCloseTo(expectedIMa, 3);
+
+    // KCL at every address in the 3-pin net (sup1:POS, mid1:P, r1:A)
+    const threePinAddrs = [
+      formatPinAddress("sup1", "POS"),
+      formatPinAddress("mid1", "P"),
+      formatPinAddress("r1", "A"),
+    ];
+    const conductorIds = new Set(netBuild.conductorEdges.map((e) => e.edgeId));
+    for (const addr of threePinAddrs) {
+      let leavingConductorMa = 0;
+      for (const seg of result.flowSegments) {
+        if (!conductorIds.has(seg.segmentId)) continue;
+        if (seg.fromAddress === addr) leavingConductorMa += seg.currentMa;
+        if (seg.toAddress === addr) leavingConductorMa -= seg.currentMa;
+      }
+      const injectionMa = result.pinInjectionsMa.get(addr) ?? 0;
+      // Current injected into the conductor at addr must equal current leaving addr on conductors
+      expect(Math.abs(leavingConductorMa - injectionMa)).toBeLessThan(1e-4);
+    }
+  });
+
+  // (g-2) Looped 3-pin net: add w_loop from sup1:POS -> r1:A
+  //   Code-unit order of addresses: "mid1:P" < "r1:A" < "sup1:POS".
+  //   Deterministic BFS starts at root = "mid1:P", visits incident edges sorted by wireId:
+  //     w1 (mid1:P <-> sup1:POS) discovers sup1:POS,
+  //     w2 (mid1:P <-> r1:A) discovers r1:A.
+  //   Then at sup1:POS, w_loop (sup1:POS <-> r1:A) sees r1:A already visited -> non-tree edge = 0 mA.
+  //   Tree edges w1 and w2 carry +12.49479 mA.
+  it("(g-2) looped 3-pin net carries 0 mA on the deterministic BFS non-tree edge and +12.495 mA on tree edges", () => {
+    const supply = makeSupply5V();
+    const tp = makeTestPoint();
+    const resistor = makeResistor();
+    const led = makeLed();
+    const getDef = makeRegistry([supply, tp, resistor, led]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("sup1", supply.id),
+        deskComp("mid1", tp.id),
+        deskComp("r1", resistor.id),
+        deskComp("led1", led.id),
+      ],
+      wires: [
+        wire("w1", "sup1", "POS", "mid1", "P"),
+        wire("w2", "mid1", "P", "r1", "A"),
+        wire("w_loop", "sup1", "POS", "r1", "A"),
+        wire("w3", "r1", "B", "led1", "A"),
+        wire("w4", "led1", "K", "sup1", "NEG"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+    });
+
+    const expectedIMa = ((5.0 - 2.0) / 240.1) * 1000;
+    const segW1 = result.flowSegments.find((s) => s.segmentId === "w1");
+    const segW2 = result.flowSegments.find((s) => s.segmentId === "w2");
+    const segLoop = result.flowSegments.find((s) => s.segmentId === "w_loop");
+    expect(segW1!.currentMa).toBeCloseTo(expectedIMa, 3);
+    expect(segW2!.currentMa).toBeCloseTo(expectedIMa, 3);
+    expect(segLoop!.currentMa).toBe(0);
+    expect(segLoop!.direction).toBe(0);
+  });
+
+  // (h) 5V -> closed pushbutton -> GND is classified as a short
+  //   Fixture wiring: sup1:POS -> sw1:P1A, sw1:P2A -> sup1:NEG (pressed = true)
+  //   Arithmetic (locked fixtures):
+  //     Supply: 5.0 V, internalOhm = 0.1 ohm, maxMa = 1000 mA
+  //     Pushbutton: contactOhm = 0.1 ohm (pressed = true => closed)
+  //     GND-pin internalOhm: 0 (sup1:NEG is reference net)
+  //     R_loop = 0.1 + 0.1 = 0.2 ohm
+  //     I_source = 5.0 / 0.2 = 25 A = 25000 mA (> 1000 mA)
+  //     V_terminal = 5.0 - 25 * 0.1 = 2.5 V
+  //     rEq = V_terminal / I_source = 2.5 / 25 = 0.1 ohm (<= SHORT_OHM = 1)
+  it("(h) 5V -> closed pushbutton -> GND is classified as a short (rEq <= 1 ohm and I > maxMa)", () => {
+    const supply = makeSupply5V();
+    const button = makePushbutton4Leg();
+    const getDef = makeRegistry([supply, button]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [deskComp("sup1", supply.id), deskComp("sw1", button.id)],
+      wires: [
+        wire("w1", "sup1", "POS", "sw1", "P1A"),
+        wire("w2", "sw1", "P2A", "sup1", "NEG"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const inputStates = new Map<SafeId, Map<SafeId, number | boolean>>([
+      ["sw1", new Map([["pressed", true]])],
+    ]);
+
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates,
+    });
+
+    const posNet = netBuild.netIndexByAddress.get(formatPinAddress("sup1", "POS"))!;
+    const negNet = netBuild.netIndexByAddress.get(formatPinAddress("sup1", "NEG"))!;
+    const iSourceMa = -(result.branchCurrentsMa.get("sup1:POS->NEG") ?? 0);
+    const vTerminal = result.netVoltages[posNet]! - result.netVoltages[negNet]!;
+    const rEqOhm = vTerminal / (iSourceMa / 1000);
+
+    expect(iSourceMa).toBeCloseTo(25000, 1);
+    expect(rEqOhm).toBeCloseTo(0.1, 4);
+    expect(result.shortedSourceIds.has("sup1")).toBe(true);
+  });
+
+  // (a-flow) 5V -> 220 ohm -> LED -> GND flowSegments
+  //   Arithmetic (locked fixtures):
+  //     I = (5.0 - 2.0) / (0.1 + 220 + 20) = 12.4947938 mA
+  //     normalizedSpeed = log10(1 + 12.4947938 / 0.05) / log10(1 + 1000 / 0.05) = 0.558057
+  it("(a-flow) 5V -> 220 ohm -> LED -> GND flowSegments carry expected current, direction, normalizedSpeed, POWER role, and component segmentId", () => {
+    const supply = makeSupply5V();
+    const resistor = makeResistor();
+    const led = makeLed();
+    const getDef = makeRegistry([supply, resistor, led]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("sup1", supply.id),
+        deskComp("r1", resistor.id),
+        deskComp("led1", led.id),
+      ],
+      wires: [
+        wire("w1", "sup1", "POS", "r1", "A"),
+        wire("w2", "r1", "B", "led1", "A"),
+        wire("w3", "led1", "K", "sup1", "NEG"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+    });
+
+    const expectedIMa = ((5.0 - 2.0) / 240.1) * 1000;
+    const expectedSpeed =
+      Math.log10(1 + expectedIMa / 0.05) / Math.log10(1 + 1000 / 0.05);
+
+    expect(result.flowSegments.length).toBeGreaterThanOrEqual(6);
+
+    // Component segmentId matches edge.edgeId ("<instanceId>:<pinA>-><pinB>")
+    for (const edge of netBuild.edges) {
+      const compSeg = result.flowSegments.find((s) => s.segmentId === edge.edgeId);
+      expect(compSeg).toBeDefined();
+      expect(compSeg!.role).toBe("POWER");
+    }
+
+    const rSeg = result.flowSegments.find((s) => s.segmentId === "r1:A->B")!;
+    expect(rSeg.currentMa).toBeCloseTo(expectedIMa, 3);
+    expect(rSeg.direction).toBe(1);
+    expect(rSeg.normalizedSpeed).toBeCloseTo(expectedSpeed, 3);
+    expect(rSeg.role).toBe("POWER");
+
+    const w1Seg = result.flowSegments.find((s) => s.segmentId === "w1")!;
+    expect(w1Seg.currentMa).toBeCloseTo(expectedIMa, 3);
+    expect(w1Seg.direction).toBe(1);
+    expect(w1Seg.normalizedSpeed).toBeCloseTo(expectedSpeed, 3);
+    expect(w1Seg.role).toBe("POWER");
+
+    // Every active cross-net segment follows higher-to-lower potential (excluding SOURCE which pumps low->high)
+    for (const seg of result.flowSegments) {
+      if (seg.direction === 0 || seg.segmentId === "sup1:POS->NEG") continue;
+      const fromNet = netBuild.netIndexByAddress.get(seg.fromAddress)!;
+      const toNet = netBuild.netIndexByAddress.get(seg.toAddress)!;
+      if (fromNet === toNet) continue;
+      const vFrom = result.netVoltages[fromNet]!;
+      const vTo = result.netVoltages[toNet]!;
+      expect(Math.sign(seg.currentMa)).toBe(Math.sign(vFrom - vTo));
+    }
+  });
+
+  it("powerEnabled = false zeroes flowSegments, pinInjectionsMa, and shortedSourceIds", () => {
+    const supply = makeSupply5V();
+    const button = makePushbutton4Leg();
+    const getDef = makeRegistry([supply, button]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [deskComp("sup1", supply.id), deskComp("sw1", button.id)],
+      wires: [
+        wire("w1", "sup1", "POS", "sw1", "P1A"),
+        wire("w2", "sw1", "P2A", "sup1", "NEG"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: false,
+      inputStates: new Map([["sw1", new Map([["pressed", true]])]]),
+    });
+
+    expect(result.shortedSourceIds.size).toBe(0);
+    for (const inj of result.pinInjectionsMa.values()) {
+      expect(inj).toBe(0);
+    }
+    for (const seg of result.flowSegments) {
+      expect(seg.currentMa).toBe(0);
+      expect(seg.direction).toBe(0);
+      expect(seg.normalizedSpeed).toBe(0);
+    }
+  });
+
+  it("fast-check: random resistor networks never produce NaN or Infinity in pinInjectionsMa, flowSegments, or shortedSourceIds", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.double({ min: 0.001, max: 1e6, noNaN: true }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        fc.boolean(),
+        fc.boolean(),
+        (ohmsList, hasSource, powerEnabled) => {
+          const supply = makeSupply5V();
+          const resistors = ohmsList.map((ohms, idx) =>
+            makeResistor({ id: `res_${idx}`, ohms })
+          );
+          const getDef = makeRegistry([supply, ...resistors]);
+
+          const components: PlacedComponent[] = resistors.map((r, idx) =>
+            deskComp(`r${idx}`, r.id)
+          );
+          const wires: JumperWire[] = [];
+
+          for (let i = 0; i < resistors.length - 1; i++) {
+            wires.push(wire(`w_chain_${i}`, `r${i}`, "B", `r${i + 1}`, "A"));
+          }
+          if (hasSource) {
+            components.push(deskComp("sup1", supply.id));
+            wires.push(wire("w_sup_pos", "sup1", "POS", "r0", "A"));
+            wires.push(
+              wire("w_sup_neg", `r${resistors.length - 1}`, "B", "sup1", "NEG")
+            );
+          }
+
+          const snapshot: CircuitTopologySnapshot = { components, wires };
+          const netBuild = buildNets(snapshot, getDef, 1);
+          const result = solveDcNetwork({
+            netBuild,
+            snapshot,
+            getDef,
+            powerEnabled,
+            inputStates: new Map(),
+          });
+
+          for (const inj of result.pinInjectionsMa.values()) {
+            expect(Number.isFinite(inj)).toBe(true);
+          }
+          for (const seg of result.flowSegments) {
+            expect(Number.isFinite(seg.currentMa)).toBe(true);
+            expect(Number.isFinite(seg.normalizedSpeed)).toBe(true);
+          }
+          expect(result.shortedSourceIds).toBeInstanceOf(Set);
+        }
+      ),
+      { numRuns: 50 }
+    );
+  });
+});
