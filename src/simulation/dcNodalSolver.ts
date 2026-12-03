@@ -41,6 +41,7 @@ export interface DcSolveInput {
   powerEnabled: boolean;
   inputStates: ReadonlyMap<SafeId, ReadonlyMap<SafeId, number | boolean>>;
   pinDriveStates?: ReadonlyMap<PinAddress, NetLogicLevel>;
+  openInstanceIds?: ReadonlySet<SafeId>;
 }
 
 export interface DcSolveResult {
@@ -242,8 +243,15 @@ function solveDenseLinearSystem(
 // ---------------------------------------------------------------------------
 
 export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
-  const { netBuild, snapshot, getDef, powerEnabled, inputStates, pinDriveStates } =
-    input;
+  const {
+    netBuild,
+    snapshot,
+    getDef,
+    powerEnabled,
+    inputStates,
+    pinDriveStates,
+    openInstanceIds,
+  } = input;
   const numNets = netBuild.nets.length;
 
   const netRoles = computeNetRoles(netBuild, snapshot, getDef);
@@ -348,6 +356,23 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
     const def = getDef(edge.defId);
     if (!def) continue;
     const model = def.model;
+
+    if (model.kind !== "BREADBOARD" && openInstanceIds?.has(edge.instanceId)) {
+      baseBranches.push({
+        netA: edge.netA,
+        netB: edge.netB,
+        addressA: edge.addressA,
+        addressB: edge.addressB,
+        conductanceS: GMIN,
+        vSource: 0,
+        bridges: false,
+        edgeId: edge.edgeId,
+      });
+      if (edge.role === "LED_FORWARD") {
+        ledStates.set(edge.instanceId, false);
+      }
+      continue;
+    }
 
     switch (edge.role) {
       case "TWO_TERMINAL": {
@@ -503,6 +528,9 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
       netBuild.netIndexByAddress
     );
 
+    const isOpen =
+      def.model.kind !== "BREADBOARD" && Boolean(openInstanceIds?.has(comp.instanceId));
+
     if (def.model.kind === "MCU" && gndPin !== undefined) {
       const mcu = def.model;
       const railIds = [mcu.supply5vPinId, mcu.supply3v3PinId].filter(
@@ -514,16 +542,28 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
         const railAddr = formatPinAddress(comp.instanceId, railId);
         const railNet = netBuild.netIndexByAddress.get(railAddr);
         if (railPin && railPin.type === "POWER_OUT" && railNet !== undefined) {
-          const r = Math.max(railPin.internalOhm, MIN_OHM);
-          baseBranches.push({
-            netA: railNet,
-            netB: gndPin.netIndex,
-            addressA: railAddr,
-            addressB: gndPin.address,
-            conductanceS: 1 / r,
-            vSource: railPin.nominalVoltage,
-            bridges: true,
-          });
+          if (isOpen) {
+            baseBranches.push({
+              netA: railNet,
+              netB: gndPin.netIndex,
+              addressA: railAddr,
+              addressB: gndPin.address,
+              conductanceS: GMIN,
+              vSource: 0,
+              bridges: false,
+            });
+          } else {
+            const r = Math.max(railPin.internalOhm, MIN_OHM);
+            baseBranches.push({
+              netA: railNet,
+              netB: gndPin.netIndex,
+              addressA: railAddr,
+              addressB: gndPin.address,
+              conductanceS: 1 / r,
+              vSource: railPin.nominalVoltage,
+              bridges: true,
+            });
+          }
         }
       }
 
@@ -532,6 +572,19 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
         const addr = formatPinAddress(comp.instanceId, pin.id);
         const pinNet = netBuild.netIndexByAddress.get(addr);
         if (pinNet === undefined) continue;
+
+        if (isOpen) {
+          baseBranches.push({
+            netA: pinNet,
+            netB: gndPin.netIndex,
+            addressA: addr,
+            addressB: gndPin.address,
+            conductanceS: GMIN,
+            vSource: 0,
+            bridges: false,
+          });
+          continue;
+        }
 
         const drive = pinDriveStates?.get(addr);
         if (drive === "HIGH") {
@@ -600,16 +653,28 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
         const pinAddr = formatPinAddress(comp.instanceId, pin.id);
         const pinNet = netBuild.netIndexByAddress.get(pinAddr);
         if (pinNet !== undefined) {
-          const r = Math.max(pin.inputOhm ?? 100000, MIN_OHM);
-          baseBranches.push({
-            netA: pinNet,
-            netB: gndPin.netIndex,
-            addressA: pinAddr,
-            addressB: gndPin.address,
-            conductanceS: 1 / r,
-            vSource: 0,
-            bridges: true,
-          });
+          if (isOpen) {
+            baseBranches.push({
+              netA: pinNet,
+              netB: gndPin.netIndex,
+              addressA: pinAddr,
+              addressB: gndPin.address,
+              conductanceS: GMIN,
+              vSource: 0,
+              bridges: false,
+            });
+          } else {
+            const r = Math.max(pin.inputOhm ?? 100000, MIN_OHM);
+            baseBranches.push({
+              netA: pinNet,
+              netB: gndPin.netIndex,
+              addressA: pinAddr,
+              addressB: gndPin.address,
+              conductanceS: 1 / r,
+              vSource: 0,
+              bridges: true,
+            });
+          }
         }
       }
     }
@@ -1029,6 +1094,7 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
   const shortedSourceIds = new Set<SafeId>();
   for (const edge of netBuild.edges) {
     if (edge.role !== "SOURCE") continue;
+    if (openInstanceIds?.has(edge.instanceId)) continue;
     const def = getDef(edge.defId);
     if (!def || def.model.kind !== "SOURCE") continue;
     const vA = netVoltages[edge.netA];

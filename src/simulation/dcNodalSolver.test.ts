@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import {
+  makeBreadboard,
   makeLed,
   makePotentiometer,
   makePushbutton4Leg,
@@ -912,5 +913,163 @@ describe("dcNodalSolver (Task 1.4b)", () => {
       ),
       { numRuns: 50 }
     );
+  });
+});
+
+describe("dcNodalSolver Step 0: openInstanceIds", () => {
+  it("open RESISTOR and LED in 5V -> 220 ohm -> LED -> GND drop currents < 1e-4 mA and ledStates is false", () => {
+    const supply = makeSupply5V();
+    const resistor = makeResistor();
+    const led = makeLed();
+    const getDef = makeRegistry([supply, resistor, led]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("sup1", supply.id),
+        deskComp("r1", resistor.id),
+        deskComp("led1", led.id),
+      ],
+      wires: [
+        wire("w1", "sup1", "POS", "r1", "A"),
+        wire("w2", "r1", "B", "led1", "A"),
+        wire("w3", "led1", "K", "sup1", "NEG"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+      openInstanceIds: new Set(["r1", "led1"]),
+    });
+
+    expect(result.ledStates.get("led1")).toBe(false);
+    expect(Math.abs(result.branchCurrentsMa.get("r1:A->B") ?? 0)).toBeLessThan(1e-4);
+    expect(Math.abs(result.branchCurrentsMa.get("led1:A->K") ?? 0)).toBeLessThan(1e-4);
+    expect(Math.abs(result.branchCurrentsMa.get("sup1:POS->NEG") ?? 0)).toBeLessThan(1e-4);
+  });
+
+  it("open SOURCE in 5V -> 220 ohm -> LED -> GND leaves POS/anode floating (null, mask=1), NEG at 0 V, and branch currents < 1e-4 mA", () => {
+    const supply = makeSupply5V();
+    const resistor = makeResistor();
+    const led = makeLed();
+    const getDef = makeRegistry([supply, resistor, led]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("sup1", supply.id),
+        deskComp("r1", resistor.id),
+        deskComp("led1", led.id),
+      ],
+      wires: [
+        wire("w1", "sup1", "POS", "r1", "A"),
+        wire("w2", "r1", "B", "led1", "A"),
+        wire("w3", "led1", "K", "sup1", "NEG"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+      openInstanceIds: new Set(["sup1"]),
+    });
+
+    const posNet = netBuild.netIndexByAddress.get(formatPinAddress("sup1", "POS"))!;
+    const anodeNet = netBuild.netIndexByAddress.get(formatPinAddress("led1", "A"))!;
+    const negNet = netBuild.netIndexByAddress.get(formatPinAddress("sup1", "NEG"))!;
+
+    expect(result.netVoltages[posNet]).toBeNull();
+    expect(result.netFloatingMask[posNet]).toBe(1);
+    expect(result.netVoltages[anodeNet]).toBeNull();
+    expect(result.netFloatingMask[anodeNet]).toBe(1);
+    expect(result.netVoltages[negNet]).toBeCloseTo(0, 6);
+    expect(result.netFloatingMask[negNet]).toBe(0);
+    expect(result.ledStates.get("led1")).toBe(false);
+    for (const currentMa of result.branchCurrentsMa.values()) {
+      expect(Math.abs(currentMa)).toBeLessThan(1e-4);
+    }
+  });
+
+  it("open MCU turns off 5V/3V3 rails and forces all GPIOs to Z (< 1e-4 mA)", () => {
+    const uno = makeUnoLike();
+    const r5v = makeResistor({ id: "res_100", ohms: 100 });
+    const rGpio = makeResistor({ id: "res_220", ohms: 220 });
+    const getDef = makeRegistry([uno, r5v, rGpio]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("uno1", uno.id),
+        deskComp("r1", r5v.id),
+        deskComp("r2", rGpio.id),
+      ],
+      wires: [
+        wire("w1", "uno1", "5V", "r1", "A"),
+        wire("w2", "r1", "B", "uno1", "GND1"),
+        wire("w3", "uno1", "D2", "r2", "A"),
+        wire("w4", "r2", "B", "uno1", "GND1"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const pinDriveStates = new Map<PinAddress, NetLogicLevel>([
+      [formatPinAddress("uno1", "D2"), "HIGH"],
+    ]);
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+      pinDriveStates,
+      openInstanceIds: new Set(["uno1"]),
+    });
+
+    expect(Math.abs(result.branchCurrentsMa.get("r1:A->B") ?? 0)).toBeLessThan(1e-4);
+    expect(Math.abs(result.branchCurrentsMa.get("r2:A->B") ?? 0)).toBeLessThan(1e-4);
+    expect(Math.abs(result.pinInjectionsMa.get(formatPinAddress("uno1", "5V")) ?? 0)).toBeLessThan(1e-4);
+    expect(Math.abs(result.pinInjectionsMa.get(formatPinAddress("uno1", "D2")) ?? 0)).toBeLessThan(1e-4);
+  });
+
+  it("BREADBOARD in openInstanceIds never opens and circuit conducts normally", () => {
+    const bb = makeBreadboard();
+    const supply = makeSupply5V();
+    const resistor = makeResistor();
+    const led = makeLed();
+    const getDef = makeRegistry([bb, supply, resistor, led]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("bb1", bb.id),
+        deskComp("sup1", supply.id),
+        deskComp("r1", resistor.id),
+        deskComp("led1", led.id),
+      ],
+      wires: [
+        wire("w1", "sup1", "POS", "r1", "A"),
+        wire("w2", "r1", "B", "led1", "A"),
+        wire("w3", "led1", "K", "sup1", "NEG"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+      openInstanceIds: new Set(["bb1"]),
+    });
+
+    const expectedCurrentMa = ((5.0 - 2.0) / 240.1) * 1000;
+    expect(result.ledStates.get("led1")).toBe(true);
+    expect(result.branchCurrentsMa.get("led1:A->K")).toBeCloseTo(expectedCurrentMa, 3);
   });
 });

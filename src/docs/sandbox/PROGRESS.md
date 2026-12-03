@@ -3,19 +3,19 @@
 > Updated by the AI agent at the end of every task (see ANTIGRAVITY_GUIDE.md). Verify it yourself before committing.
 > Status values: `Not started` · `In progress` · `Done` · `Blocked`
 
-**Last updated:** 2026-12-02 **Branch:** `feat/sandbox`
+**Last updated:** 2026-12-03 **Branch:** `feat/sandbox`
 
 ---
 
 ## Building now
 
-Task 1.5a — `src/simulation/faultValidator.ts`
+Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
 
 ## Next up
 
-1. Task 1.5a — `src/simulation/faultValidator.ts`
-2. Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
-3. Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
+1. Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
+2. Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
+3. Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
 
 ## Done
 
@@ -70,6 +70,11 @@ Task 1.5a — `src/simulation/faultValidator.ts`
   - Tests: 6 new tests passing (`dcNodalSolver.test.ts` 16 total: criteria g-1, g-2, h, a-flow, power-off, and fast-check property; 217 total across 10 test files).
   - Scope: `pinInjectionsMa` (signed mA injected into each `PinAddress`), `flowSegments` (`CurrentFlowSegment[]` via deterministic per-net BFS spanning forest over `conductorEdges` + `branchCurrentsMa` component segments, `direction`, `normalizedSpeed`, `POWER`/`SIGNAL` `role`), and `shortedSourceIds` (active `SOURCE` classification via `rEqOhm <= SHORT_OHM` and `iSourceMa > maxMa`).
   - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**`, `src/simulation/unionFindNetlist.ts`, or existing 1.4a tests.
+- **Task 1.5a — `src/simulation/faultValidator.ts` + Step 0 (`openInstanceIds`)** (Status: Done)
+  - Files created/updated: `src/simulation/faultValidator.ts`, `src/simulation/faultValidator.test.ts`, `src/simulation/dcNodalSolver.ts` (additive `openInstanceIds` only), `src/simulation/dcNodalSolver.test.ts` (+4 Step 0 tests).
+  - Tests: 18 new tests passing (`dcNodalSolver.test.ts` 20 total; `faultValidator.test.ts` 14 total: criteria a–g, i, j, l, x1–x4; 235 total across 11 test files).
+  - Scope: Step 0 `openInstanceIds` contract in `DcSolveInput` (`BREADBOARD` never opens); pure `validate()` implementing `DEAD_SHORT` (DSU pre-check + post-solve + latched re-emission), `RAIL_CONTENTION`, `GPIO_CONTENTION`, `REVERSE_POLARITY`, `OVER_VOLTAGE`, `LED_OVERCURRENT`, `PIN_OVERCURRENT`, `NO_COMMON_GROUND`, `FLOATING_PIN`, `FAULT_PRECEDENCE_LEVEL` masking, `FAULT_ORDER` tie-breaking, and `I²t` accumulation/recovery with `0.2 s` simulated-time flash.
+  - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**` or `src/simulation/unionFindNetlist.ts`.
 
 ## Blocked / needs my input
 
@@ -94,7 +99,7 @@ _(none)_
 | 1.3c | `unionFindNetlist.ts` (conductor graph)                          | **Done**    | 6/6   | `unionFindNetlist.test.ts` (18 total across file)                                |
 | 1.4a | `dcNodalSolver.ts` (solver core, criteria a–f, i, j)             | **Done**    | 10/10 | `dcNodalSolver.test.ts` (10)                                                     |
 | 1.4b | `dcNodalSolver.ts` (conductor flow, shorts, criteria g–h)        | **Done**    | 6/6   | `dcNodalSolver.test.ts` (16 total across file)                                   |
-| 1.5a | `faultValidator.ts`                                              | Not started |       |                                                                                  |
+| 1.5a | `faultValidator.ts`                                              | **Done**    | 18/18 | `dcNodalSolver.test.ts` (+4 Step 0) + `faultValidator.test.ts` (14)              |
 | 1.5b | `behavioralEngine.ts` (tiers, fixed-step, lifecycle)             | Not started |       |                                                                                  |
 | 1.6a | `worker.ts`, `engineClient.ts`                                   | Not started |       |                                                                                  |
 | 1.6b | `telemetryStore.ts` + blink-LED integration test                 | Not started |       |                                                                                  |
@@ -338,6 +343,16 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-02 | Deterministic BFS spanning forest & root residual: per conductor component, root = smallest `PinAddress` (code-unit order), incident edges visited sorted (`WIRE < STRIP`, `wireId`, `stripId`, `chainIndex`); root residual left at root without redistribution                    | Deterministic conductor distribution per §5.6.1 without inventing a redistribution rule                      | `dcNodalSolver.ts`         |
 | 2026-12-02 | Mounted pin -> hole matching: map `pinAddr` -> `holeAddr` via `mountedPinAddresses(...)` when seeding conductor-node injections if `pinAddr` is not itself a conductor node and `holeAddr` is; `pinInjectionsMa` remains keyed by `pinAddr`                                             | Bridges `PinAddress` injections to breadboard `HoleCoord` conductor edges                                    | `dcNodalSolver.ts`         |
 | 2026-12-02 | Pure solver contract: `solveDcNetwork` takes `pinDriveStates` (`HIGH`/`LOW`/`Z`/`PWM`) and no latch sets (`burntInstanceIds`, `damagedPinAddresses`, `latchedOverloadIds`, `trippedSourceIds`)                                                                                       | Keeps DC solver pure; fault latching and damage masking belong to Task 1.5                                   | `dcNodalSolver.ts`         |
+| 2026-12-03 | `openInstanceIds` contract in `DcSolveInput`: additive non-latch set for burnt/tripped open circuits per §5.6.2 (`BREADBOARD` never opens)                                                                                                                                           | Separates open-circuit solving from latch ownership in `faultValidator.ts`                                   | `dcNodalSolver.ts`         |
+| 2026-12-03 | MCU tripped behavior in Step 0: full open (all GPIO `Z`, `5V`/`3V3` rails off) when in `openInstanceIds`                                                                                                                                                                             | Consistent with burnt MCU behavior in §5.6.2                                                                 | `dcNodalSolver.ts`         |
+| 2026-12-03 | Rail-contention precedence: a net with two strictly unequal rails (`!==`, no tolerance) reports only `RAIL_CONTENTION`, suppressing post-solve `DEAD_SHORT` for those sources                                                                                                        | Prevents competing power rails from being misclassified as dead shorts                                       | `faultValidator.ts`        |
+| 2026-12-03 | Test `(l)` timing: `FLASHING` at `0.4 s` (step 24) and `BURNT` at `~0.6 s` (step 36), `±1` step at `dt = 1/60`                                                                                                                                                                      | Accounts for IEEE-754 `1/60` step accumulation at the `0.4 s` / `0.6 s` boundary                             | `faultValidator.test.ts`   |
+| 2026-12-03 | `noCommonGroundPinAddresses` on `ValidateResult`: surfaces device input pins forced to `Z` by `NO_COMMON_GROUND`                                                                                                                                                                     | Allows Task 1.5b (`behavioralEngine.ts`) to make affected device inputs read `Z`                              | `faultValidator.ts`        |
+| 2026-12-03 | `pinInjectionsMa` sign convention: positive = injected from pin into external net; negative = sunk from external net into pin                                                                                                                                                         | Matches `dcNodalSolver.ts` nodal injection signs                                                             | `faultValidator.ts`        |
+| 2026-12-03 | Latched `DEAD_SHORT` is re-emitted while in `latchedOverloadIds` even when post-solve current drops to zero                                                                                                                                                                          | Keeps `DEAD_SHORT` visible in HUD while source/MCU remains tripped                                           | `faultValidator.ts`        |
+| 2026-12-03 | Masked faults do not accumulate `I²t` or latch (`burntInstanceIds` / `damagedPinAddresses`)                                                                                                                                                                                          | Prevents suppressed lower-precedence faults from silently damaging components                                | `faultValidator.ts`        |
+| 2026-12-03 | GPIO self-loop current (`pinNet === gndNet`) is computed in `faultValidator.ts` as `logicHighV / max(internalOhm, MIN_OHM)` when driven `HIGH`                                                                                                                                      | `dcNodalSolver.ts` reports `0 mA` on `netA === netB` branches                                                | `faultValidator.ts`        |
+| 2026-12-03 | `DEAD_SHORT` DSU pre-check uses the source's own return (`SOURCE.negPinId` or MCU's `gndPinIds`), replacing "any reference pin"                                                                                                                                                      | Avoids false `DEAD_SHORT` when a polarized device `GND` pin is wired backwards to `POS`                      | `faultValidator.ts`        |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -363,3 +378,4 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 - `MCU`, `ACTUATOR_MOTOR_DRIVER`, and signal-pin edges are deferred from `buildNets` in Task 1.3b (to be addressed in later solver/behavioral tasks).
 - PWM average DC modeling deferred to 1.5b; ARCHITECTURE has no formula; `OUTPUT_PWM` is treated as `Z`.
 - Known limitation (1.4b): if both `pinAddr` and `holeAddr` of a breadboard-mounted pin appear as conductor nodes (e.g., one wire targets `PIN` while a strip/wire targets `HOLE`), no conductor edge links them, so injections stay on `pinAddr` and strip edges through `holeAddr` read `0 mA`.
+- Known limitation (1.5a): `dcNodalSolver.ts` reports `0 mA` on self-loop branches (`netA === netB`), so `flowSegments` for a directly shorted GPIO (`GPIO HIGH -> GND`) show `0 mA` even though `faultValidator.ts` evaluates `logicHighV / max(internalOhm, MIN_OHM)`.
