@@ -3,17 +3,17 @@
 > Updated by the AI agent at the end of every task (see ANTIGRAVITY_GUIDE.md). Verify it yourself before committing.
 > Status values: `Not started` · `In progress` · `Done` · `Blocked`
 
-**Last updated:** 2026-12-14 **Branch:** `feat/sandbox`
+**Last updated:** 2026-12-15 **Branch:** `feat/sandbox`
 
 ---
 
 ## Building now
 
-Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
+Task 1.5b-2 — `src/simulation/behavioralEngine.ts` (timer wrapper, dt clamp, speed multiplier, fixed-step accumulator, `getFrame()`)
 
 ## Next up
 
-1. Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle)
+1. Task 1.5b-2 — `src/simulation/behavioralEngine.ts` (timer wrapper, dt clamp, speed, accumulator, `getFrame()`)
 2. Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
 3. Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
 
@@ -66,10 +66,6 @@ Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle
   - Scope: Connected island partitioning (open switches, `Z` pins, and off LEDs do not bridge), reference-net selection (§5.6.3), Norton/resistive models with `MIN_OHM`/`GMIN` (§5.6.4), dense Gaussian elimination with partial pivoting, piecewise-linear LED iteration (cap 8), `netVoltages`, `netFloatingMask`, `branchCurrentsMa`, and `ledStates`.
   - Verification: `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass, with zero changes to `src/types/**` or `src/simulation/unionFindNetlist.ts`.
   - Red phase: unverified.
-- **Task 1.5b-0 — Tripped MCU rails-off mask + `deriveSolveMasks` + non-suppressing latched MCU `DEAD_SHORT`** (Status: Done)
-  - Files updated: `src/simulation/dcNodalSolver.ts` (`railsOffInstanceIds` on `DcSolveInput`), `src/simulation/faultValidator.ts` (`deriveSolveMasks`, tripped MCU GPIO/GND checks, non-suppressing latched MCU `DEAD_SHORT`), `src/simulation/dcNodalSolver.test.ts` (+1 test `y1`), `src/simulation/faultValidator.test.ts` (+3 tests `y2`–`y4`).
-  - Tests: 4 new tests passing (`dcNodalSolver.test.ts` 21 total; `faultValidator.test.ts` 17 total; 239 total across 11 test files).
-  - Verification: Red phase verified (4 new tests failed, 235 passed); green phase verified (`npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass), with zero changes to `src/types/**` or `src/simulation/unionFindNetlist.ts`.
 - **Task 1.4b — `src/simulation/dcNodalSolver.ts` (conductor flow, shorts, criteria g–h)** (Status: Done)
   - Files updated: `src/simulation/dcNodalSolver.ts`, `src/simulation/dcNodalSolver.test.ts`.
   - Tests: 6 new tests passing (`dcNodalSolver.test.ts` 16 total: criteria g-1, g-2, h, a-flow, power-off, and fast-check property; 217 total across 10 test files).
@@ -85,6 +81,16 @@ Task 1.5b — `src/simulation/behavioralEngine.ts` (tiers, fixed-step, lifecycle
   - Files updated: `src/simulation/dcNodalSolver.ts` (`railsOffInstanceIds` on `DcSolveInput`), `src/simulation/faultValidator.ts` (`deriveSolveMasks`, tripped MCU GPIO/GND checks, non-suppressing latched MCU `DEAD_SHORT`), `src/simulation/dcNodalSolver.test.ts` (+1 test `y1`), `src/simulation/faultValidator.test.ts` (+3 tests `y2`–`y4`).
   - Tests: 4 new tests passing (`dcNodalSolver.test.ts` 21 total; `faultValidator.test.ts` 17 total; 239 total across 11 test files).
   - Verification: Red phase verified (4 new tests failed, 235 passed); green phase verified (`npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass), with zero changes to `src/types/**` or `src/simulation/unionFindNetlist.ts`.
+- **Task 1.5b-0b — Fix MCU rail flash re-arm in `src/simulation/faultValidator.ts`** (Status: Done)
+  - Files updated: `src/simulation/faultValidator.ts` (one-line guard at line 1061 so only MCU `GPIO` pins bypass `nextFlashTimers.has(entry.instanceId)`), `src/simulation/faultValidator.test.ts` (+1 test `(l2)`).
+  - Tests: 1 new test passing (`faultValidator.test.ts` 18 total; 253 total across 12 test files with `behavioralEngine.test.ts` present).
+  - Verification: Red phase verified (`(l2)` and `l-engine` failed, 251 passed); green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, `npm run test` all pass).
+- **Task 1.5b-1 — `src/simulation/behavioralEngine.ts` (engine core)** (Status: Done)
+  - Files created: `src/simulation/behavioralEngine.ts`, `src/simulation/behavioralEngine.test.ts`.
+  - Tests: 13 new tests passing (`h1`–`h3`, `k1`–`k3`, `e1`–`e6`, `l-engine`; 253 total across 12 test files).
+  - Scope: Three-tier invalidation core (`loadTopology`, Tier 2 setters with immediate `dtSec = 0` re-solve/validate, pure synchronous `step(dtSec)`), `EngineProgram` runtime with 1-tick input sampling latency (`DIGITAL_READ_THRESHOLD_FRACTION = 0.5`), `ManualPinOverride`, `start()`/`pause()`/`setPower()`/`resetFaults()`, and read-only `getState()`.
+  - Known limitations: `BIDIRECTIONAL` program roles excluded from `activeProgramPinAddresses`; `OUTPUT_PWM`/`INPUT`/`INPUT_PULLUP` map to `"Z"` for the solver; `pulseInUs` returns `null`; program drives only the first `MCU` ordered by `instanceId` (code-unit order).
+  - Verification: Red phase verified (13 failed, 239 passed on stub); green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, `npm run test` all pass).
 
 ## Blocked / needs my input
 
@@ -111,7 +117,9 @@ _(none)_
 | 1.4b   | `dcNodalSolver.ts` (conductor flow, shorts, criteria g–h)        | **Done**    | 6/6   | `dcNodalSolver.test.ts` (16 total across file)                                   |
 | 1.5a   | `faultValidator.ts`                                              | **Done**    | 18/18 | `dcNodalSolver.test.ts` (+4 Step 0) + `faultValidator.test.ts` (14)              |
 | 1.5b-0 | `dcNodalSolver.ts`, `faultValidator.ts` (tripped MCU rails-off)  | **Done**    | 4/4   | `dcNodalSolver.test.ts` (+1 `y1`) + `faultValidator.test.ts` (+3 `y2`–`y4`)      |
-| 1.5b   | `behavioralEngine.ts` (tiers, fixed-step, lifecycle)             | Not started |       |                                                                                  |
+| 1.5b-0b| `faultValidator.ts` (MCU rail flash re-arm fix)                  | **Done**    | 1/1   | `faultValidator.test.ts` (+1 `(l2)`)                                             |
+| 1.5b-1 | `behavioralEngine.ts` (engine core)                              | **Done**    | 13/13 | `behavioralEngine.test.ts` (13)                                                  |
+| 1.5b-2 | `behavioralEngine.ts` (timer, dt clamp, speed, accumulator, frame)| Not started |       |                                                                                  |
 | 1.6a   | `worker.ts`, `engineClient.ts`                                   | Not started |       |                                                                                  |
 | 1.6b   | `telemetryStore.ts` + blink-LED integration test                 | Not started |       |                                                                                  |
 
@@ -372,7 +380,15 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-14 | A `DEAD_SHORT` for an MCU already in `latchedOverloadIds` when `validate()` is called stays in `faults` but suppresses no other fault                                                                                                                                                                                                       | Ensures `GPIO_CONTENTION` and `PIN_OVERCURRENT` remain active on a tripped MCU's GPIO/GND pins               | `faultValidator.ts`                                          |
 | 2026-12-15 | E: device GND = the model's named GND pin, otherwise the FIRST GND-type pin in the part's pin list (not lowest netIndex)                                                                                                                                                                                                                    | Matches the code in both solver and validator; keeps them consistent                                         | `faultValidator.ts`, `dcNodalSolver.ts`                      |
 | 2026-12-15 | F: `REVERSE_POLARITY` applies to polarized `POWER_IN` pins and also to SOURCE parts when V(POS) - V(NEG) < -0.3 V                                                                                                                                                                                                                           | Matches RULES 14 (reversed polarized supplies)                                                               | `faultValidator.ts`                                          |
-| 2026-12-15 | L: a SOURCE or MCU rail `POWER_OUT` pin whose I²t limit expires flashes 0.2 s then `BURNT`; only `DEAD_SHORT` latches `OVERLOADED`                                                                                                                                                                                                          | Matches test (l)                                                                                             | `faultValidator.ts`                                          |
+| 2026-12-15 | L: a SOURCE or MCU rail `POWER_OUT` pin whose I²t limit expires flashes 0.2 s then `BURNT`; only `DEAD_SHORT` latches `OVERLOADED` | Matches test (l) | `faultValidator.ts` |
+| 2026-12-15 | P1: `BehavioralSimulationEngine` takes `getProgram(id)` returning a fresh `EngineProgram` on every call (`meta`, `pinBindings`, `step(ctx, pins)` where `pins = role -> PinAddress`, because `ProgramRuntimeContext` cannot resolve roles); `activeProgramPinAddresses` includes only `"INPUT"` roles (`"BIDIRECTIONAL"` excluded) | Enables deterministic program reset on power cycle and keeps `ProgramRuntimeContext` pure | `behavioralEngine.ts` |
+| 2026-12-15 | P2: `OUTPUT_PWM`, `INPUT`, and `INPUT_PULLUP` program pin modes map to `"Z"` for the DC solver (`pulseInUs` returns `null`) | PWM averaging and pull-up/ultrasonic models are deferred to Phase 4 | `behavioralEngine.ts` |
+| 2026-12-15 | P3–P4: Task 1.5b split into 1.5b-1 (pure synchronous engine core, no `getFrame()`/timers) and 1.5b-2 (timer wrapper, raw-dt clamp, speed multiplier, fixed-step accumulator, `getFrame()`) | Separates synchronous solver/validator/program integration from timing loop and frame packing | `PROGRESS.md`, `behavioralEngine.ts` |
+| 2026-12-15 | P5: Active `EngineProgram` drives only the first `MCU` instance ordered by `instanceId` (code-unit order) | Single-MCU Phase 1 scope | `behavioralEngine.ts` |
+| 2026-12-15 | Q: `setPower(true)` sets `powerEnabled=true`, `running=true`, `paused=false`; `setPower(false)` sets `powerEnabled=false`, `running=false`; `start()`/`pause()` have no effect while unpowered | Matches §5.6.7 power/run lifecycle | `behavioralEngine.ts` |
+| 2026-12-15 | R–T: `step()` is a no-op unless `powerEnabled && running && !paused`; active `ManualPinOverride` replaces program drive for that pin; `DIGITAL_READ_THRESHOLD_FRACTION = 0.5` (`V_rel >= 0.5 * logicHighV`), `readAnalogIn` returns `V_rel` or `null` when floating/no-common-ground (1-tick latency) | Documents explicit digital threshold and 1-tick sampling order | `behavioralEngine.ts` |
+| 2026-12-15 | U–Y: Pass identical `masks.pinDriveStates` to `solveDcNetwork` and `validate`; program reset on `setPower(true)`/`setPower(false)`/`loadProgram` keeps fault latches; Tier 2 setters immediately re-solve and `validate(dtSec = 0)`; `TopologyDescriptor.flows` uses fixed `fromAddress`/`toAddress` from `solveResult.flowSegments`; re-solve only when dirty while `validate()` runs every tick | Ensures consistent fault/solver state even while paused and avoids redundant nodal solves | `behavioralEngine.ts` |
+| 2026-12-15 | Z: An MCU's non-GPIO pins (rails, GND) do not re-arm an active flash timer; only `GPIO` pins are exempt from the `nextFlashTimers` guard (they set `damagedPinAddresses`, not flash timers) | Prevents `5V`/`GND` overcurrent from resetting the 0.2 s flash timer every tick | `faultValidator.ts` |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -395,7 +411,7 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 
 ## Open issues
 
-- `MCU` rails/GPIOs and `SIGNAL_IN` branches are now modeled in `dcNodalSolver.ts` (1.4a); `ACTUATOR_MOTOR_DRIVER` behavioral driving remains deferred to Task 1.5b.
-- PWM average DC modeling deferred to 1.5b; ARCHITECTURE has no formula; `OUTPUT_PWM` is treated as `Z`.
+- `MCU` rails/GPIOs and `SIGNAL_IN` branches are now modeled in `dcNodalSolver.ts` (1.4a); `ACTUATOR_MOTOR_DRIVER` behavioral driving remains deferred to Task 4.1a.
+- PWM average DC modeling deferred to Task 4.1; ARCHITECTURE has no formula; `OUTPUT_PWM` is treated as `Z`.
 - Known limitation (1.4b): if both `pinAddr` and `holeAddr` of a breadboard-mounted pin appear as conductor nodes (e.g., one wire targets `PIN` while a strip/wire targets `HOLE`), no conductor edge links them, so injections stay on `pinAddr` and strip edges through `holeAddr` read `0 mA`.
 - Known limitation (1.5a): `dcNodalSolver.ts` reports `0 mA` on self-loop branches (`netA === netB`), so `flowSegments` for a directly shorted GPIO (`GPIO HIGH -> GND`) show `0 mA` even though `faultValidator.ts` evaluates `logicHighV / max(internalOhm, MIN_OHM)`.
