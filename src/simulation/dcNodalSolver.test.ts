@@ -1072,4 +1072,49 @@ describe("dcNodalSolver Step 0: openInstanceIds", () => {
     expect(result.ledStates.get("led1")).toBe(true);
     expect(result.branchCurrentsMa.get("led1:A->K")).toBeCloseTo(expectedCurrentMa, 3);
   });
+
+  it("(y1) railsOffInstanceIds opens MCU 5V/3.3V rails while keeping GPIO active", () => {
+    const uno = makeUnoLike();
+    const r5v = makeResistor({ id: "res_220_5v", ohms: 220 });
+    const rGpio = makeResistor({ id: "res_220_gpio", ohms: 220 });
+    const getDef = makeRegistry([uno, r5v, rGpio]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("uno1", uno.id),
+        deskComp("r1", r5v.id),
+        deskComp("r2", rGpio.id),
+      ],
+      wires: [
+        wire("w1", "uno1", "5V", "r1", "A"),
+        wire("w2", "r1", "B", "uno1", "GND1"),
+        wire("w3", "uno1", "D2", "r2", "A"),
+        wire("w4", "r2", "B", "uno1", "GND1"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const pinDriveStates = new Map<PinAddress, NetLogicLevel>([
+      [formatPinAddress("uno1", "D2"), "HIGH"],
+    ]);
+
+    const result = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+      pinDriveStates,
+      railsOffInstanceIds: new Set(["uno1"]),
+    });
+
+    const expectedD2Ma = (5 / (25 + 220)) * 1000; // 20.40816 mA
+    expect(result.pinInjectionsMa.get(formatPinAddress("uno1", "D2")) ?? 0).toBeCloseTo(
+      expectedD2Ma,
+      2
+    );
+    expect(Math.abs(result.pinInjectionsMa.get(formatPinAddress("uno1", "5V")) ?? 0)).toBeLessThan(
+      1e-4
+    );
+  });
 });

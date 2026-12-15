@@ -42,6 +42,7 @@ export interface DcSolveInput {
   inputStates: ReadonlyMap<SafeId, ReadonlyMap<SafeId, number | boolean>>;
   pinDriveStates?: ReadonlyMap<PinAddress, NetLogicLevel>;
   openInstanceIds?: ReadonlySet<SafeId>;
+  railsOffInstanceIds?: ReadonlySet<SafeId>;
 }
 
 export interface DcSolveResult {
@@ -251,6 +252,7 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
     inputStates,
     pinDriveStates,
     openInstanceIds,
+    railsOffInstanceIds,
   } = input;
   const numNets = netBuild.nets.length;
 
@@ -533,6 +535,7 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
 
     if (def.model.kind === "MCU" && gndPin !== undefined) {
       const mcu = def.model;
+      const isRailsOff = isOpen || Boolean(railsOffInstanceIds?.has(comp.instanceId));
       const railIds = [mcu.supply5vPinId, mcu.supply3v3PinId].filter(
         (id): id is SafeId => id !== undefined
       );
@@ -542,7 +545,7 @@ export function solveDcNetwork(input: DcSolveInput): DcSolveResult {
         const railAddr = formatPinAddress(comp.instanceId, railId);
         const railNet = netBuild.netIndexByAddress.get(railAddr);
         if (railPin && railPin.type === "POWER_OUT" && railNet !== undefined) {
-          if (isOpen) {
+          if (isRailsOff) {
             baseBranches.push({
               netA: railNet,
               netB: gndPin.netIndex,

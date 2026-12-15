@@ -62,6 +62,70 @@ export interface ValidateResult {
   noCommonGroundPinAddresses: Set<PinAddress>;
 }
 
+export interface DeriveSolveMasksInput {
+  snapshot: CircuitTopologySnapshot;
+  getDef: (defId: SafeId) => ComponentDef | undefined;
+  burntInstanceIds: ReadonlySet<SafeId>;
+  latchedOverloadIds: ReadonlySet<SafeId>;
+  damagedPinAddresses: ReadonlySet<PinAddress>;
+  pinDriveStates?: ReadonlyMap<PinAddress, NetLogicLevel>;
+}
+
+export interface DeriveSolveMasksResult {
+  openInstanceIds: Set<SafeId>;
+  railsOffInstanceIds: Set<SafeId>;
+  pinDriveStates: Map<PinAddress, NetLogicLevel>;
+}
+
+/**
+ * Purely derives solver open/rails-off masks and effective pin drive states
+ * from fault latch sets without mutating any caller-owned inputs.
+ */
+export function deriveSolveMasks(input: DeriveSolveMasksInput): DeriveSolveMasksResult {
+  const {
+    snapshot,
+    getDef,
+    burntInstanceIds,
+    latchedOverloadIds,
+    damagedPinAddresses,
+    pinDriveStates,
+  } = input;
+
+  const openInstanceIds = new Set<SafeId>();
+  const railsOffInstanceIds = new Set<SafeId>();
+  const nextPinDriveStates = new Map<PinAddress, NetLogicLevel>(pinDriveStates);
+
+  for (const comp of snapshot.components) {
+    const def = getDef(comp.defId);
+    if (!def) continue;
+
+    if (burntInstanceIds.has(comp.instanceId)) {
+      if (def.model.kind !== "BREADBOARD") {
+        openInstanceIds.add(comp.instanceId);
+      }
+      continue;
+    }
+
+    if (latchedOverloadIds.has(comp.instanceId)) {
+      if (def.model.kind === "SOURCE") {
+        openInstanceIds.add(comp.instanceId);
+      } else if (def.model.kind === "MCU") {
+        railsOffInstanceIds.add(comp.instanceId);
+      }
+    }
+  }
+
+  for (const pinAddr of damagedPinAddresses) {
+    nextPinDriveStates.set(pinAddr, "Z");
+  }
+
+  return {
+    openInstanceIds,
+    railsOffInstanceIds,
+    pinDriveStates: nextPinDriveStates,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Constants (from ARCHITECTURE SS 5.2, SS 5.6.5)
 // ---------------------------------------------------------------------------
@@ -214,6 +278,7 @@ function isTrippedSourceOrMcu(
 
 interface CandidateFault {
   fault: CircuitFault;
+  suppressesOthers?: boolean;
   latchOverloadInstanceId?: SafeId;
   burnImmediateInstanceId?: SafeId;
   noCommonGroundPin?: PinAddress;
@@ -231,6 +296,7 @@ function maskAndSortCandidates(candidates: CandidateFault[]): CandidateFault[] {
     for (let j = 0; j < candidates.length; j++) {
       if (i === j) continue;
       const other = candidates[j];
+      if (other.suppressesOthers === false) continue;
       const otherLevel = FAULT_PRECEDENCE_LEVEL[other.fault.kind];
       if (otherLevel >= candLevel) continue;
 
@@ -433,6 +499,7 @@ export function validate(input: ValidateInput): ValidateResult {
               message: `Zero-resistance short from ${railAddr} to ground`,
               remediation: "Remove the direct short between the MCU rail and ground.",
             }),
+            suppressesOthers: !latchedOverloadIds.has(comp.instanceId),
             latchOverloadInstanceId: comp.instanceId,
           });
         }
@@ -549,6 +616,7 @@ export function validate(input: ValidateInput): ValidateResult {
           message: `MCU ${instId} is latched tripped due to a dead short`,
           remediation: "Fix the short circuit and reset faults.",
         }),
+        suppressesOthers: false,
         latchOverloadInstanceId: instId,
       });
     }
@@ -566,7 +634,7 @@ export function validate(input: ValidateInput): ValidateResult {
   for (const comp of snapshot.components) {
     const def = defByInstance.get(comp.instanceId);
     if (!def || def.model.kind !== "MCU") continue;
-    if (nextBurnt.has(comp.instanceId) || latchedOverloadIds.has(comp.instanceId)) {
+    if (nextBurnt.has(comp.instanceId)) {
       continue;
     }
     for (const pin of def.pins) {
@@ -725,9 +793,18 @@ export function validate(input: ValidateInput): ValidateResult {
   for (const comp of snapshot.components) {
     const def = defByInstance.get(comp.instanceId);
     if (!def || nextBurnt.has(comp.instanceId)) continue;
-    if (isTrippedSourceOrMcu(comp.instanceId, def, latchedOverloadIds)) continue;
+    if (def.model.kind === "SOURCE" && latchedOverloadIds.has(comp.instanceId)) continue;
+    const isLatchedMcu =
+      def.model.kind === "MCU" && latchedOverloadIds.has(comp.instanceId);
 
     for (const pin of def.pins) {
+      if (
+        isLatchedMcu &&
+        def.model.kind === "MCU" &&
+        (pin.id === def.model.supply5vPinId || pin.id === def.model.supply3v3PinId)
+      ) {
+        continue;
+      }
       if (
         pin.type !== "GPIO" &&
         pin.type !== "POWER_OUT" &&

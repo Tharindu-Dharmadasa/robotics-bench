@@ -76,7 +76,7 @@ export interface NetBuildIssue {
 }
 
 export interface ConductorWireEdge {
-  kind: "WIRE";
+  kind: "WIRE";  
   edgeId: string;
   wireId: SafeId;
   addressA: PinAddress;

@@ -30,7 +30,7 @@ import type {
 import { formatPinAddress } from "../utils/breadboardGrid";
 import { solveDcNetwork } from "./dcNodalSolver";
 import { buildNets } from "./unionFindNetlist";
-import { validate, type ValidateResult } from "./faultValidator";
+import { deriveSolveMasks, validate, type ValidateResult } from "./faultValidator";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -996,5 +996,184 @@ describe("faultValidator (Task 1.5a)", () => {
     expect(res.damagedPinAddresses.has("uno1:D2")).toBe(true);
     expect(res.i2tAccumulatorsA2s.get("led1")).toBe(0.0001);
     expect(res.flashTimersSec.get("led1")).toBe(0.1);
+  });
+
+  it("(y2) deriveSolveMasks separates burnt, latched SOURCE, latched MCU, and damaged pins without mutating inputs", () => {
+    const led = makeLed();
+    const supply = makeSupply5V();
+    const uno = makeUnoLike();
+    const getDef = makeRegistry([led, supply, uno]);
+
+    const snapshot: CircuitTopologySnapshot = {
+      components: [
+        deskComp("led1", led.id),
+        deskComp("sup1", supply.id),
+        deskComp("uno1", uno.id),
+      ],
+      wires: [],
+    };
+
+    const d2Addr = formatPinAddress("uno1", "D2");
+    const d3Addr = formatPinAddress("uno1", "D3");
+    const inputDriveStates = new Map<PinAddress, NetLogicLevel>([
+      [d2Addr, "HIGH"],
+      [d3Addr, "LOW"],
+    ]);
+
+    const masks = deriveSolveMasks({
+      snapshot,
+      getDef,
+      burntInstanceIds: new Set(["led1"]),
+      latchedOverloadIds: new Set(["sup1", "uno1"]),
+      damagedPinAddresses: new Set([d2Addr]),
+      pinDriveStates: inputDriveStates,
+    });
+
+    expect(masks.openInstanceIds).toEqual(new Set(["led1", "sup1"]));
+    expect(masks.railsOffInstanceIds).toEqual(new Set(["uno1"]));
+    expect(masks.pinDriveStates.get(d2Addr)).toBe("Z");
+    expect(masks.pinDriveStates.get(d3Addr)).toBe("LOW");
+    expect(inputDriveStates.get(d2Addr)).toBe("HIGH");
+    expect(inputDriveStates.get(d3Addr)).toBe("LOW");
+  });
+
+  it("(y3) latched MCU with D2 HIGH -> GND emits both PIN_OVERCURRENT and latched DEAD_SHORT and damages D2 at step 3-4", () => {
+    const uno = makeUnoLike();
+    const getDef = makeRegistry([uno]);
+    const snapshot: CircuitTopologySnapshot = {
+      components: [deskComp("uno1", uno.id)],
+      wires: [wire("w1", "uno1", "D2", "uno1", "GND1")],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const d2Addr = formatPinAddress("uno1", "D2");
+    const baseDriveStates = new Map<PinAddress, NetLogicLevel>([[d2Addr, "HIGH"]]);
+
+    let state = emptyState();
+    state.latchedOverloadIds.add("uno1");
+
+    let damagedStep = -1;
+    let firstFaultKinds: string[] = [];
+
+    for (let step = 1; step <= 6; step++) {
+      const masks = deriveSolveMasks({
+        snapshot,
+        getDef,
+        burntInstanceIds: state.burntInstanceIds,
+        latchedOverloadIds: state.latchedOverloadIds,
+        damagedPinAddresses: state.damagedPinAddresses,
+        pinDriveStates: baseDriveStates,
+      });
+
+      const solveResult = solveDcNetwork({
+        netBuild,
+        snapshot,
+        getDef,
+        powerEnabled: true,
+        inputStates: new Map(),
+        pinDriveStates: masks.pinDriveStates,
+        openInstanceIds: masks.openInstanceIds,
+        railsOffInstanceIds: masks.railsOffInstanceIds,
+      });
+
+      const res = validate({
+        solveResult,
+        netBuild,
+        snapshot,
+        getDef,
+        powerEnabled: true,
+        dtSec: DT,
+        pinDriveStates: masks.pinDriveStates,
+        burntInstanceIds: state.burntInstanceIds,
+        latchedOverloadIds: state.latchedOverloadIds,
+        damagedPinAddresses: state.damagedPinAddresses,
+        i2tAccumulatorsA2s: state.i2tAccumulatorsA2s,
+        flashTimersSec: state.flashTimersSec,
+      });
+
+      if (step === 1) {
+        firstFaultKinds = res.faults.map((f) => f.kind);
+      }
+      if (damagedStep === -1 && res.damagedPinAddresses.has(d2Addr)) {
+        damagedStep = step;
+      }
+
+      state = {
+        burntInstanceIds: res.burntInstanceIds,
+        latchedOverloadIds: res.latchedOverloadIds,
+        damagedPinAddresses: res.damagedPinAddresses,
+        i2tAccumulatorsA2s: res.i2tAccumulatorsA2s,
+        flashTimersSec: res.flashTimersSec,
+      };
+    }
+
+    expect(firstFaultKinds).toContain("DEAD_SHORT");
+    expect(firstFaultKinds).toContain("PIN_OVERCURRENT");
+    expect(damagedStep).toBeGreaterThanOrEqual(3);
+    expect(damagedStep).toBeLessThanOrEqual(4);
+    expect(state.burntInstanceIds.has("uno1")).toBe(false);
+  });
+
+  it("(y4) latched MCU with D2 HIGH tied to D3 LOW emits GPIO_CONTENTION at 2.5 V and 100 mA", () => {
+    const uno = makeUnoLike();
+    const getDef = makeRegistry([uno]);
+    const snapshot: CircuitTopologySnapshot = {
+      components: [deskComp("uno1", uno.id)],
+      wires: [wire("w1", "uno1", "D2", "uno1", "D3")],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    const d2Addr = formatPinAddress("uno1", "D2");
+    const d3Addr = formatPinAddress("uno1", "D3");
+    const baseDriveStates = new Map<PinAddress, NetLogicLevel>([
+      [d2Addr, "HIGH"],
+      [d3Addr, "LOW"],
+    ]);
+
+    const state = emptyState();
+    state.latchedOverloadIds.add("uno1");
+
+    const masks = deriveSolveMasks({
+      snapshot,
+      getDef,
+      burntInstanceIds: state.burntInstanceIds,
+      latchedOverloadIds: state.latchedOverloadIds,
+      damagedPinAddresses: state.damagedPinAddresses,
+      pinDriveStates: baseDriveStates,
+    });
+
+    const solveResult = solveDcNetwork({
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      inputStates: new Map(),
+      pinDriveStates: masks.pinDriveStates,
+      openInstanceIds: masks.openInstanceIds,
+      railsOffInstanceIds: masks.railsOffInstanceIds,
+    });
+
+    const sharedNet = netBuild.netIndexByAddress.get(d2Addr)!;
+    expect(solveResult.netVoltages[sharedNet]).toBeCloseTo(2.5, 4);
+    expect(solveResult.pinInjectionsMa.get(d2Addr) ?? 0).toBeCloseTo(100, 2);
+
+    const res = validate({
+      solveResult,
+      netBuild,
+      snapshot,
+      getDef,
+      powerEnabled: true,
+      dtSec: DT,
+      pinDriveStates: masks.pinDriveStates,
+      burntInstanceIds: state.burntInstanceIds,
+      latchedOverloadIds: state.latchedOverloadIds,
+      damagedPinAddresses: state.damagedPinAddresses,
+      i2tAccumulatorsA2s: state.i2tAccumulatorsA2s,
+      flashTimersSec: state.flashTimersSec,
+    });
+
+    const kinds = res.faults.map((f) => f.kind);
+    expect(kinds).toContain("GPIO_CONTENTION");
+    expect(kinds).toContain("DEAD_SHORT");
   });
 });
