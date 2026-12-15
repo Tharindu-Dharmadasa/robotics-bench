@@ -1176,4 +1176,81 @@ describe("faultValidator (Task 1.5a)", () => {
     expect(kinds).toContain("GPIO_CONTENTION");
     expect(kinds).toContain("DEAD_SHORT");
   });
+
+  // Hand numbers:
+  //   makeUnoLike() 5V rail: internalOhm = 0.1, maxCurrentMa = 500; res_4_9: ohms = 4.9.
+  //   I = 5 / (0.1 + 4.9) = 1.0 A = 2x 500 mA rating; excess = 1^2 - 0.5^2 = 0.75 A^2.
+  //   Per step at 1/60 s = 0.0125 A^2s; limit = 1.2 * 0.5^2 = 0.3 A^2s.
+  //   FLASHING at step 24 (allow +1 -> 24..25), BURNT 12 steps later = step 36 (allow +1 -> 36..37).
+  it("(l2) MCU 5V rail into 4.9 ohm resistor flashes at step 24-25 and burns at step 36-37", () => {
+    const uno = makeUnoLike();
+    const r49 = makeResistor({ id: "res_4_9", ohms: 4.9 });
+    const getDef = makeRegistry([uno, r49]);
+    const snapshot: CircuitTopologySnapshot = {
+      components: [deskComp("mcu1", uno.id), deskComp("r1", r49.id)],
+      wires: [
+        wire("w1", "mcu1", "5V", "r1", "A"),
+        wire("w2", "r1", "B", "mcu1", "GND1"),
+      ],
+    };
+
+    const netBuild = buildNets(snapshot, getDef, 1);
+    let state = emptyState();
+    let flashingStep = -1;
+    let burntStep = -1;
+
+    for (let step = 1; step <= 45; step++) {
+      const masks = deriveSolveMasks({
+        snapshot,
+        getDef,
+        burntInstanceIds: state.burntInstanceIds,
+        latchedOverloadIds: state.latchedOverloadIds,
+        damagedPinAddresses: state.damagedPinAddresses,
+      });
+
+      const solveResult = solveDcNetwork({
+        netBuild,
+        snapshot,
+        getDef,
+        powerEnabled: true,
+        inputStates: new Map(),
+        pinDriveStates: masks.pinDriveStates,
+        openInstanceIds: masks.openInstanceIds,
+        railsOffInstanceIds: masks.railsOffInstanceIds,
+      });
+
+      const res = validate({
+        solveResult,
+        netBuild,
+        snapshot,
+        getDef,
+        powerEnabled: true,
+        dtSec: DT,
+        pinDriveStates: masks.pinDriveStates,
+        ...state,
+      });
+
+      if (flashingStep === -1 && res.instanceStates.get("mcu1") === "FLASHING") {
+        flashingStep = step;
+      }
+      if (burntStep === -1 && res.instanceStates.get("mcu1") === "BURNT") {
+        burntStep = step;
+      }
+
+      state = {
+        burntInstanceIds: res.burntInstanceIds,
+        latchedOverloadIds: res.latchedOverloadIds,
+        damagedPinAddresses: res.damagedPinAddresses,
+        i2tAccumulatorsA2s: res.i2tAccumulatorsA2s,
+        flashTimersSec: res.flashTimersSec,
+      };
+    }
+
+    expect(flashingStep).toBeGreaterThanOrEqual(24);
+    expect(flashingStep).toBeLessThanOrEqual(25);
+    expect(burntStep).toBeGreaterThanOrEqual(36);
+    expect(burntStep).toBeLessThanOrEqual(37);
+    expect(state.burntInstanceIds.has("mcu1")).toBe(true);
+    expect(state.latchedOverloadIds.has("mcu1")).toBe(false);
+  });
 });

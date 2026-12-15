@@ -1058,7 +1058,7 @@ export function validate(input: ValidateInput): ValidateResult {
   for (const entry of pinRatingEntries) {
     if (nextBurnt.has(entry.instanceId)) continue;
     if (maskedPinOvercurrent.has(entry.pinAddr)) continue;
-    if (entry.def.model.kind !== "MCU" && nextFlashTimers.has(entry.instanceId)) continue;
+    if (!(entry.def.model.kind === "MCU" && entry.pin.type === "GPIO") && nextFlashTimers.has(entry.instanceId)) continue;
 
     const iA = entry.effectiveCurrentMa / 1000;
     const imaxA = entry.maxCurrentMa / 1000;
