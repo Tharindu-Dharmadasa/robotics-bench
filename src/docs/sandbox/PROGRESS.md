@@ -91,6 +91,10 @@ Task 1.5b-2 — `src/simulation/behavioralEngine.ts` (timer wrapper, dt clamp, s
   - Scope: Three-tier invalidation core (`loadTopology`, Tier 2 setters with immediate `dtSec = 0` re-solve/validate, pure synchronous `step(dtSec)`), `EngineProgram` runtime with 1-tick input sampling latency (`DIGITAL_READ_THRESHOLD_FRACTION = 0.5`), `ManualPinOverride`, `start()`/`pause()`/`setPower()`/`resetFaults()`, and read-only `getState()`.
   - Known limitations: `BIDIRECTIONAL` program roles excluded from `activeProgramPinAddresses`; `OUTPUT_PWM`/`INPUT`/`INPUT_PULLUP` map to `"Z"` for the solver; `pulseInUs` returns `null`; program drives only the first `MCU` ordered by `instanceId` (code-unit order).
   - Verification: Red phase verified (13 failed, 239 passed on stub); green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, `npm run test` all pass).
+- **Task 1.5b-2a — Export `pinI2tLimitA2s` from `src/simulation/faultValidator.ts`** (Status: Done)
+  - Files updated: `src/simulation/faultValidator.ts` (1-line `export` on `pinI2tLimitA2s`, no behavior change), `src/simulation/faultValidator.test.ts` (+2 tests `i2t-1`, `i2t-2`).
+  - Tests: 2 new tests passing (`faultValidator.test.ts` 20 total; 255 total across 12 test files).
+  - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass.
 
 ## Blocked / needs my input
 
@@ -119,6 +123,7 @@ _(none)_
 | 1.5b-0 | `dcNodalSolver.ts`, `faultValidator.ts` (tripped MCU rails-off)  | **Done**    | 4/4   | `dcNodalSolver.test.ts` (+1 `y1`) + `faultValidator.test.ts` (+3 `y2`–`y4`)      |
 | 1.5b-0b| `faultValidator.ts` (MCU rail flash re-arm fix)                  | **Done**    | 1/1   | `faultValidator.test.ts` (+1 `(l2)`)                                             |
 | 1.5b-1 | `behavioralEngine.ts` (engine core)                              | **Done**    | 13/13 | `behavioralEngine.test.ts` (13)                                                  |
+| 1.5b-2a| `faultValidator.ts` (export `pinI2tLimitA2s`)                    | **Done**    | 2/2   | `faultValidator.test.ts` (+2 `i2t-1`, `i2t-2`)                                   |
 | 1.5b-2 | `behavioralEngine.ts` (timer, dt clamp, speed, accumulator, frame)| Not started |       |                                                                                  |
 | 1.6a   | `worker.ts`, `engineClient.ts`                                   | Not started |       |                                                                                  |
 | 1.6b   | `telemetryStore.ts` + blink-LED integration test                 | Not started |       |                                                                                  |
@@ -389,6 +394,7 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-15 | R–T: `step()` is a no-op unless `powerEnabled && running && !paused`; active `ManualPinOverride` replaces program drive for that pin; `DIGITAL_READ_THRESHOLD_FRACTION = 0.5` (`V_rel >= 0.5 * logicHighV`), `readAnalogIn` returns `V_rel` or `null` when floating/no-common-ground (1-tick latency) | Documents explicit digital threshold and 1-tick sampling order | `behavioralEngine.ts` |
 | 2026-12-15 | U–Y: Pass identical `masks.pinDriveStates` to `solveDcNetwork` and `validate`; program reset on `setPower(true)`/`setPower(false)`/`loadProgram` keeps fault latches; Tier 2 setters immediately re-solve and `validate(dtSec = 0)`; `TopologyDescriptor.flows` uses fixed `fromAddress`/`toAddress` from `solveResult.flowSegments`; re-solve only when dirty while `validate()` runs every tick | Ensures consistent fault/solver state even while paused and avoids redundant nodal solves | `behavioralEngine.ts` |
 | 2026-12-15 | Z: An MCU's non-GPIO pins (rails, GND) do not re-arm an active flash timer; only `GPIO` pins are exempt from the `nextFlashTimers` guard (they set `damagedPinAddresses`, not flash timers) | Prevents `5V`/`GND` overcurrent from resetting the 0.2 s flash timer every tick | `faultValidator.ts` |
+| 2026-12-15 | AI: pinI2tLimitA2s exported (no behavior change) so the engine can derive componentHeat from the validator's own limit; recommendation, approved by me | Allows `behavioralEngine.ts` to compute `componentHeat` using the validator's exact `I²t` limit formula | `faultValidator.ts`, `PROGRESS.md` |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 

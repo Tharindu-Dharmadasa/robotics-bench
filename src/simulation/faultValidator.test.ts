@@ -30,7 +30,12 @@ import type {
 import { formatPinAddress } from "../utils/breadboardGrid";
 import { solveDcNetwork } from "./dcNodalSolver";
 import { buildNets } from "./unionFindNetlist";
-import { deriveSolveMasks, validate, type ValidateResult } from "./faultValidator";
+import {
+  deriveSolveMasks,
+  pinI2tLimitA2s,
+  validate,
+  type ValidateResult,
+} from "./faultValidator";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -1252,5 +1257,15 @@ describe("faultValidator (Task 1.5a)", () => {
     expect(burntStep).toBeLessThanOrEqual(37);
     expect(state.burntInstanceIds.has("mcu1")).toBe(true);
     expect(state.latchedOverloadIds.has("mcu1")).toBe(false);
+  });
+
+  it("i2t-1 fallback: pinI2tLimitA2s computes DEFAULT_I2T_FACTOR_S * (Imax/1000)^2 when explicit limit is omitted", () => {
+    expect(pinI2tLimitA2s(20)).toBeCloseTo(0.00048, 10);
+    expect(pinI2tLimitA2s(40, undefined)).toBeCloseTo(0.00192, 10);
+  });
+
+  it("i2t-2 explicit wins: pinI2tLimitA2s returns explicitLimit regardless of maxCurrentMa", () => {
+    expect(pinI2tLimitA2s(20, 0.001)).toBe(0.001);
+    expect(pinI2tLimitA2s(undefined, 0.001)).toBe(0.001);
   });
 });

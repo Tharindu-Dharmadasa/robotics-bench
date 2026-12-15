@@ -216,7 +216,7 @@ function findDeviceGndNet(
   return undefined;
 }
 
-function pinI2tLimitA2s(maxCurrentMa: number | undefined, explicitLimit?: number): number {
+export function pinI2tLimitA2s(maxCurrentMa: number | undefined, explicitLimit?: number): number {
   if (explicitLimit !== undefined) return explicitLimit;
   if (maxCurrentMa !== undefined && maxCurrentMa > 0) {
     const imaxA = maxCurrentMa / 1000;
