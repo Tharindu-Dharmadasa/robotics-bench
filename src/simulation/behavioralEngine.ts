@@ -8,16 +8,18 @@
 // Plain ASCII only in all comments and strings.
 // ---------------------------------------------------------------------------
 
-import type {
-  CircuitFault,
-  CircuitTopologySnapshot,
-  ComponentDef,
-  CurrentFlowDescriptor,
-  GpioPinMode,
-  NetLogicLevel,
-  PinAddress,
-  SafeId,
-  TopologyDescriptor,
+import {
+  COMPONENT_FLAG,
+  type CircuitFault,
+  type CircuitTopologySnapshot,
+  type ComponentDef,
+  type CurrentFlowDescriptor,
+  type GpioPinMode,
+  type NetLogicLevel,
+  type PinAddress,
+  type SafeId,
+  type SimulationFrameOutput,
+  type TopologyDescriptor,
 } from "../types/circuit";
 import type {
   ManualPinOverride,
@@ -31,6 +33,7 @@ import {
 } from "./dcNodalSolver";
 import {
   deriveSolveMasks,
+  pinI2tLimitA2s,
   validate,
   type InstanceFaultState,
 } from "./faultValidator";
@@ -48,6 +51,17 @@ import {
  * Recommended constant (docs do not specify a digital input threshold).
  */
 export const DIGITAL_READ_THRESHOLD_FRACTION = 0.5;
+export const FIXED_DT_SEC = 1 / 60;
+export const MAX_SUBSTEPS = 8;
+
+const ALLOWED_SPEEDS = new Set([0.25, 0.5, 1, 2]);
+const DEFAULT_TICK_INTERVAL_MS = 16;
+
+export interface EngineScheduler {
+  setInterval(fn: () => void, ms: number): unknown;
+  clearInterval(id: unknown): void;
+  nowMs(): number;
+}
 
 export interface EngineProgram {
   meta: ProgramMeta;
@@ -58,6 +72,9 @@ export interface EngineProgram {
 export interface BehavioralSimulationEngineOptions {
   getDef: (defId: SafeId) => ComponentDef | undefined;
   getProgram?: (id: SafeId) => EngineProgram | undefined;
+  maxSubsteps?: number;
+  scheduler?: EngineScheduler;
+  tickIntervalMs?: number;
 }
 
 export interface BehavioralEngineState {
@@ -109,6 +126,45 @@ function setsEqual<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
   return true;
 }
 
+function createDefaultScheduler(): EngineScheduler {
+  return {
+    setInterval(fn: () => void, ms: number): unknown {
+      return globalThis.setInterval(fn, ms);
+    },
+    clearInterval(id: unknown): void {
+      globalThis.clearInterval(id as ReturnType<typeof globalThis.setInterval>);
+    },
+    nowMs(): number {
+      return typeof performance !== "undefined" ? performance.now() : Date.now();
+    },
+  };
+}
+
+function faultStableKey(f: CircuitFault): string {
+  const instances = [...f.affectedInstanceIds].sort(compareCodeUnits).join(",");
+  const pins = [...f.affectedPinAddresses].sort(compareCodeUnits).join(",");
+  return `${f.kind}|${f.netId ?? ""}|${instances}|${pins}`;
+}
+
+function sortedFaultKeys(faults: readonly CircuitFault[]): string[] {
+  return faults.map(faultStableKey).sort(compareCodeUnits);
+}
+
+function stringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function hasNaN(arr: Float32Array): boolean {
+  for (let i = 0; i < arr.length; i++) {
+    if (Number.isNaN(arr[i])) return true;
+  }
+  return false;
+}
+
 function createEmptySolveResult(): DcSolveResult {
   return {
     converged: true,
@@ -139,6 +195,9 @@ function createEmptyNetBuild(): NetBuildResult {
 export class BehavioralSimulationEngine {
   private readonly getDef: (defId: SafeId) => ComponentDef | undefined;
   private readonly getProgram?: (id: SafeId) => EngineProgram | undefined;
+  private readonly maxSubsteps: number;
+  private readonly scheduler: EngineScheduler;
+  private readonly tickIntervalMs: number;
 
   private topologyEpoch = 0;
   private simTimeSec = 0;
@@ -146,10 +205,16 @@ export class BehavioralSimulationEngine {
   private powerEnabled = false;
   private running = false;
   private paused = false;
+  private speedMultiplier = 1;
+  private accumulatorSec = 0;
+  private loopTimerId: unknown = null;
+  private lastLoopTickMs = 0;
 
   private snapshot: CircuitTopologySnapshot = { components: [], wires: [] };
   private netBuild: NetBuildResult = createEmptyNetBuild();
   private solveResult: DcSolveResult = createEmptySolveResult();
+  private componentOrder: SafeId[] = [];
+  private flowDescriptors: CurrentFlowDescriptor[] = [];
 
   private primaryMcuId: SafeId | null = null;
   private currentProgramId: SafeId | null = null;
@@ -172,12 +237,19 @@ export class BehavioralSimulationEngine {
   private instanceStates = new Map<SafeId, InstanceFaultState>();
   private faults: CircuitFault[] = [];
   private noCommonGroundPinAddresses = new Set<PinAddress>();
+  private lastEmittedFaultKeys: string[] = [];
+
+  private readonly frameListeners = new Set<(frame: SimulationFrameOutput) => void>();
+  private readonly errorListeners = new Set<(message: string) => void>();
 
   private dirty = true;
 
   constructor(options: BehavioralSimulationEngineOptions) {
     this.getDef = options.getDef;
     this.getProgram = options.getProgram;
+    this.maxSubsteps = options.maxSubsteps ?? MAX_SUBSTEPS;
+    this.scheduler = options.scheduler ?? createDefaultScheduler();
+    this.tickIntervalMs = options.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS;
   }
 
   // -------------------------------------------------------------------------
@@ -222,6 +294,9 @@ export class BehavioralSimulationEngine {
       .map((c) => c.instanceId)
       .sort(compareCodeUnits);
 
+    this.flowDescriptors = flows;
+    this.componentOrder = componentOrder;
+
     return {
       topologyEpoch: this.topologyEpoch,
       nets: this.netBuild.nets.map((n) => ({
@@ -249,6 +324,7 @@ export class BehavioralSimulationEngine {
       this.running = false;
     }
 
+    this.accumulatorSec = 0;
     this.resetProgramRuntime();
     this.dirty = true;
     this.reSolveAndValidateZeroDt();
@@ -302,6 +378,78 @@ export class BehavioralSimulationEngine {
   pause(): void {
     if (!this.powerEnabled) return;
     this.paused = true;
+  }
+
+  setSpeed(multiplier: number): void {
+    if (!ALLOWED_SPEEDS.has(multiplier)) {
+      throw new Error(`Invalid speed multiplier: ${String(multiplier)}`);
+    }
+    this.speedMultiplier = multiplier;
+  }
+
+  startLoop(): void {
+    if (this.loopTimerId !== null) return;
+    this.lastLoopTickMs = this.scheduler.nowMs();
+    this.loopTimerId = this.scheduler.setInterval(() => {
+      const nowMs = this.scheduler.nowMs();
+      const rawDtSec = (nowMs - this.lastLoopTickMs) / 1000;
+      this.lastLoopTickMs = nowMs;
+      this.advance(rawDtSec);
+      this.emitFrame();
+    }, this.tickIntervalMs);
+  }
+
+  stopLoop(): void {
+    if (this.loopTimerId === null) return;
+    this.scheduler.clearInterval(this.loopTimerId);
+    this.loopTimerId = null;
+  }
+
+  subscribeFrames(cb: (frame: SimulationFrameOutput) => void): () => void {
+    this.frameListeners.add(cb);
+    this.lastEmittedFaultKeys = [];
+    return () => {
+      this.frameListeners.delete(cb);
+    };
+  }
+
+  subscribeErrors(cb: (message: string) => void): () => void {
+    this.errorListeners.add(cb);
+    return () => {
+      this.errorListeners.delete(cb);
+    };
+  }
+
+  advance(rawDtSec: number): void {
+    if (!Number.isFinite(rawDtSec) || rawDtSec <= 0) {
+      return;
+    }
+    if (!this.powerEnabled || !this.running || this.paused) {
+      return;
+    }
+
+    const clampedDt = Math.min(rawDtSec, 0.05);
+    this.accumulatorSec += clampedDt * this.speedMultiplier;
+
+    let substeps = 0;
+    while (
+      this.accumulatorSec >= FIXED_DT_SEC - 1e-9 &&
+      substeps < this.maxSubsteps
+    ) {
+      this.step(FIXED_DT_SEC);
+      this.accumulatorSec -= FIXED_DT_SEC;
+      substeps += 1;
+    }
+
+    if (this.accumulatorSec < 0) {
+      this.accumulatorSec = 0;
+    }
+    if (
+      substeps >= this.maxSubsteps &&
+      this.accumulatorSec >= FIXED_DT_SEC - 1e-9
+    ) {
+      this.accumulatorSec = 0;
+    }
   }
 
   resetFaults(instanceIds?: SafeId[]): void {
@@ -399,8 +547,12 @@ export class BehavioralSimulationEngine {
   }
 
   // -------------------------------------------------------------------------
-  // Read-only state view
+  // Read-only state view & frame output
   // -------------------------------------------------------------------------
+
+  getFrame(): SimulationFrameOutput {
+    return this.buildFrame().frame;
+  }
 
   getState(): BehavioralEngineState {
     return {
@@ -686,6 +838,225 @@ export class BehavioralSimulationEngine {
     this.instanceStates = result.instanceStates;
     this.faults = result.faults;
     this.noCommonGroundPinAddresses = result.noCommonGroundPinAddresses;
+  }
+
+  private emitFrame(): void {
+    if (this.frameListeners.size === 0) return;
+
+    const { frame, faultKeys } = this.buildFrame();
+    if (
+      hasNaN(frame.netVoltages) ||
+      hasNaN(frame.netPwmDuties) ||
+      hasNaN(frame.netFreqHz) ||
+      hasNaN(frame.flowCurrentsMa) ||
+      hasNaN(frame.componentHeat)
+    ) {
+      const msg = "Simulation solver produced NaN output; frame dropped.";
+      for (const listener of Array.from(this.errorListeners)) {
+        listener(msg);
+      }
+      return;
+    }
+
+    this.lastEmittedFaultKeys = faultKeys;
+    for (const listener of Array.from(this.frameListeners)) {
+      listener(frame);
+    }
+  }
+
+  private buildFrame(): { frame: SimulationFrameOutput; faultKeys: string[] } {
+    const netCount = this.netBuild.nets.length;
+    const flowCount = this.flowDescriptors.length;
+    const compCount = this.componentOrder.length;
+
+    const netVoltages = new Float32Array(netCount);
+    const netFloatingMask = new Uint8Array(netCount);
+    const netLogicLevels = new Uint8Array(netCount);
+    const netPwmDuties = new Float32Array(netCount);
+    const netFreqHz = new Float32Array(netCount);
+
+    let firstMcuLogicHighV: number | null = null;
+    if (this.primaryMcuId !== null) {
+      const mcuComp = this.snapshot.components.find(
+        (c) => c.instanceId === this.primaryMcuId
+      );
+      if (mcuComp) {
+        const mcuDef = this.getDef(mcuComp.defId);
+        if (mcuDef?.model.kind === "MCU") {
+          firstMcuLogicHighV = mcuDef.model.logicHighV;
+        }
+      }
+    }
+
+    const activeManualPwmByPin = new Map<PinAddress, ManualPinOverride>();
+    for (const override of this.manualOverrides.values()) {
+      if (override.active && override.mode === "OUTPUT_PWM") {
+        activeManualPwmByPin.set(override.pinAddress, override);
+      }
+    }
+
+    for (let i = 0; i < netCount; i++) {
+      const floating = this.solveResult.netFloatingMask[i] === 1;
+      netFloatingMask[i] = floating ? 1 : 0;
+
+      if (floating) {
+        netVoltages[i] = 0;
+        netLogicLevels[i] = 0;
+        continue;
+      }
+
+      const rawV = this.solveResult.netVoltages[i];
+      const v = rawV === null || rawV === undefined ? 0 : rawV;
+      netVoltages[i] = v;
+
+      let hasPwm = false;
+      let hasHigh = false;
+      let hasLow = false;
+      let pwmDuty = 0;
+      let freqHz = 0;
+
+      for (const addr of this.netBuild.nets[i].pinAddresses) {
+        const drive = this.effectivePinDriveStates.get(addr);
+        if (drive === "PWM") hasPwm = true;
+        else if (drive === "HIGH") hasHigh = true;
+        else if (drive === "LOW") hasLow = true;
+
+        const manualPwm = activeManualPwmByPin.get(addr);
+        if (manualPwm) {
+          pwmDuty = manualPwm.pwmDuty;
+          freqHz = manualPwm.freqHz ?? 1000;
+        }
+      }
+
+      netPwmDuties[i] = pwmDuty;
+      netFreqHz[i] = freqHz;
+
+      if (hasPwm) {
+        netLogicLevels[i] = 3;
+      } else if (hasHigh) {
+        netLogicLevels[i] = 2;
+      } else if (hasLow) {
+        netLogicLevels[i] = 1;
+      } else if (firstMcuLogicHighV !== null) {
+        netLogicLevels[i] =
+          v >= DIGITAL_READ_THRESHOLD_FRACTION * firstMcuLogicHighV ? 2 : 1;
+      } else {
+        netLogicLevels[i] = 0;
+      }
+    }
+
+    const faultedInstances = new Set<SafeId>();
+    const faultedPins = new Set<PinAddress>();
+    for (const fault of this.faults) {
+      for (const id of fault.affectedInstanceIds) {
+        faultedInstances.add(id);
+      }
+      for (const addr of fault.affectedPinAddresses) {
+        faultedPins.add(addr);
+      }
+    }
+
+    const flowCurrentsMa = new Float32Array(flowCount);
+    const flowRoles = new Uint8Array(flowCount);
+    for (let i = 0; i < flowCount; i++) {
+      const seg = this.solveResult.flowSegments[i];
+      flowCurrentsMa[i] = seg ? seg.currentMa : 0;
+      let roleCode = seg && seg.role === "SIGNAL" ? 1 : 0;
+
+      const desc = this.flowDescriptors[i];
+      const fromAddr = seg ? seg.fromAddress : desc.fromAddress;
+      const toAddr = seg ? seg.toAddress : desc.toAddress;
+      if (
+        faultedPins.has(fromAddr) ||
+        faultedPins.has(toAddr) ||
+        faultedInstances.has(owningInstanceId(fromAddr)) ||
+        faultedInstances.has(owningInstanceId(toAddr))
+      ) {
+        roleCode = 2;
+      }
+      flowRoles[i] = roleCode;
+    }
+
+    const defByInstance = new Map<SafeId, ComponentDef>();
+    for (const comp of this.snapshot.components) {
+      const def = this.getDef(comp.defId);
+      if (def) defByInstance.set(comp.instanceId, def);
+    }
+
+    const componentFlags = new Uint8Array(compCount);
+    const componentHeat = new Float32Array(compCount);
+    for (let i = 0; i < compCount; i++) {
+      const id = this.componentOrder[i];
+      const instState = this.instanceStates.get(id);
+      let flags = 0;
+      if (instState === "BURNT" || this.burntInstanceIds.has(id)) {
+        flags |= COMPONENT_FLAG.BURNT;
+      }
+      if (instState === "OVERLOADED" || this.latchedOverloadIds.has(id)) {
+        flags |= COMPONENT_FLAG.OVERLOADED;
+      }
+      if (instState === "FLASHING") {
+        flags |= COMPONENT_FLAG.FLASHING;
+      }
+      componentFlags[i] = flags;
+
+      if ((flags & COMPONENT_FLAG.BURNT) !== 0) {
+        componentHeat[i] = 1;
+        continue;
+      }
+
+      const def = defByInstance.get(id);
+      let maxHeat = 0;
+      for (const [key, acc] of this.i2tAccumulatorsA2s.entries()) {
+        if (owningInstanceId(key) !== id) continue;
+        let limit = 0;
+        if (key === id) {
+          if (def?.model.kind === "LED") {
+            limit = pinI2tLimitA2s(def.model.imaxMa, def.model.i2tLimitA2s);
+          }
+        } else {
+          const pinId = key.slice(id.length + 1);
+          const pin = def?.pins.find((p) => p.id === pinId);
+          if (
+            pin &&
+            (pin.type === "GPIO" ||
+              pin.type === "POWER_OUT" ||
+              pin.type === "POWER_IN" ||
+              pin.type === "GND")
+          ) {
+            limit = pinI2tLimitA2s(pin.maxCurrentMa, pin.i2tLimitA2s);
+          }
+        }
+        if (limit > 0) {
+          const heat = Math.min(1, Math.max(0, acc / limit));
+          if (heat > maxHeat) maxHeat = heat;
+        }
+      }
+      componentHeat[i] = maxHeat;
+    }
+
+    const faultKeys = sortedFaultKeys(this.faults);
+    const faultChanged = !stringArraysEqual(faultKeys, this.lastEmittedFaultKeys);
+
+    const frame: SimulationFrameOutput = {
+      topologyEpoch: this.topologyEpoch,
+      simTimeSec: this.simTimeSec,
+      tickCount: this.tickCount,
+      powerActive: this.powerEnabled,
+      converged: this.solveResult.converged,
+      netVoltages,
+      netFloatingMask,
+      netLogicLevels,
+      netPwmDuties,
+      netFreqHz,
+      flowCurrentsMa,
+      flowRoles,
+      componentFlags,
+      componentHeat,
+      ...(faultChanged ? { faultEvents: [...this.faults] } : {}),
+    };
+
+    return { frame, faultKeys };
   }
 
   private cloneSolveResult(src: DcSolveResult): DcSolveResult {

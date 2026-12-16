@@ -536,7 +536,7 @@ export interface ProgramRuntimeContext {
    - Re-solves using the cached net graph without rebuilding DSU sets or net-graph edges.
    - When `powerEnabled` is `true`, components with `def.model.kind === "MCU"` implicitly energize their onboard `5V` and `3.3V` `POWER_OUT` rails; back-feeding an energized rail with a conflicting external supply triggers `RAIL_CONTENTION`.
 3. **Tier 3 — Simulation Tick (`step(dtSec)`):**
-   - Advances `simTimeSec` through a pure `step(dtSec)` core driven by a worker-side (non-`requestAnimationFrame`) timer. The timer wrapper clamps raw wall-clock `dt` to `<= 0.05s`, applies the speed multiplier (`{0.25, 0.5, 1, 2}`), then feeds a fixed-timestep accumulator: `FIXED_DT_SEC = 1/60`, max `MAX_SUBSTEPS = 8` catch-up steps per tick. Tests call `step()` directly.
+   - Advances `simTimeSec` through a pure `step(dtSec)` core driven by a worker-side, injectable `EngineScheduler` (non-`requestAnimationFrame`, `tickIntervalMs` default `16 ms`). `advance(rawDtSec)` ignores `NaN`, non-finite, and negative values (treating them as `0`), clamps `rawDtSec <= 0.05s`, multiplies by the speed multiplier (`{0.25, 0.5, 1, 2}`), and accumulates only while powered, running, and not paused; the accumulator resets on `setPower(true)` and `setPower(false)`. Each step runs while `acc >= FIXED_DT_SEC - 1e-9` (`FIXED_DT_SEC = 1/60`), up to `maxSubsteps` (default `MAX_SUBSTEPS = 8`, injectable in the engine constructor for tests); any leftover time above the cap is dropped (`acc = 0`). Tests call `step()` or `advance()` directly.
    - **Strict Per-Tick Order (explicit 1-tick input feedback latency):**
      1. Step active program runtime (or apply manual GPIO pin overrides).
      2. Update pin drive modes/levels (`HIGH`, `LOW`, `PWM`, `Z`) and active source potentials.
@@ -683,10 +683,11 @@ This section is the normative source for solver, fault, timing, and transport be
 
 #### 5.6.7 Power & Time Lifecycle
 
-- `setPower(true)`: starts the loop; resets program runtime and `simTimeSec` to `0`; keeps latched faults.
-- `setPower(false)`: stops the loop; zeroes net states and outputs; resets program state; keeps latched faults.
+- `setPower(true)`: starts the loop; resets program runtime, `simTimeSec`, and the `dt` accumulator to `0`; keeps latched faults.
+- `setPower(false)`: stops the loop; zeroes net states and outputs; resets program state and the `dt` accumulator to `0`; keeps latched faults.
 - `pause()`: freezes time only (power stays on). Re-solve happens only on `setInputState` / `setManualPin`. `start()` resumes. Both have effect only while powered.
-- `setSpeed()` accepts `{0.25, 0.5, 1, 2}`.
+- `startLoop()` / `stopLoop()` manage the worker timer separately from `start()` / `pause()`; `startLoop()` is idempotent and emits one frame per timer tick even while paused.
+- `setSpeed()` accepts only `{0.25, 0.5, 1, 2}` and throws on any other value (including `NaN`), leaving the current speed unchanged.
 
 #### 5.6.8 Frame Transport & Solve Scheduling
 
@@ -694,6 +695,13 @@ This section is the normative source for solver, fault, timing, and transport be
 - The worker sends frames with `Comlink.transfer`; the main thread keeps only the latest frame (coalescing).
 - Floating nets are signaled by `netFloatingMask`, never `NaN`. A real `NaN` is a solver bug and should raise `onError`.
 - The engine re-solves only when marked dirty (topology, power, input, manual pin, program output, or fault-state change); nets with no edges are excluded from the matrix.
+- **Frame content rules (engine):**
+  - `powerActive`, `converged`, `netVoltages`, `flowCurrentsMa`, `componentFlags`: `powerActive` comes from `powerEnabled`; `converged` comes from `solveResult.converged`; `netVoltages` comes from `solveResult.netVoltages` with `0` written where `netFloatingMask === 1` or the solver value is `null`/`undefined`; `flowCurrentsMa` comes from `solveResult.flowSegments[i].currentMa` (`0` if missing); `componentFlags` packs `COMPONENT_FLAG` bits per `componentOrder` from `instanceStates` (`BURNT` = `1`, `OVERLOADED` = `2`, `FLASHING` = `4`) ORed with `burntInstanceIds` (`1`) and `latchedOverloadIds` (`2`).
+  - `componentHeat`: per instance, `1` if `BURNT`, otherwise the maximum over that instance's `I^2 * t` accumulators divided by the validator's `pinI2tLimitA2s` limit, clamped to `0..1`.
+  - `flowRoles`: starts from the solver's `POWER` (`0`) or `SIGNAL` (`1`) role and sets `FAULT` (`2`) for any segment whose `fromAddress` or `toAddress` touches an instance or pin in an active `CircuitFault` (`affectedInstanceIds` / `affectedPinAddresses`).
+  - `netLogicLevels`, `netPwmDuties`, `netFreqHz`: per net, floating -> `0` (`Z`), else any effective `"PWM"` drive -> `3`, else any `"HIGH"` -> `2` or `"LOW"` -> `1` (`HIGH` wins on contention), else compare net voltage against `DIGITAL_READ_THRESHOLD_FRACTION * logicHighV` of the first MCU (`0` if no MCU). Because the DC solver models `"PWM"` as `"Z"` until Task 4.1, a PWM-driven pin with nothing else wired sits on a floating net and reads `0` (`Z`) in `netLogicLevels` until Task 4.1. `netPwmDuties` and `netFreqHz` come solely from active `ManualPinOverride` entries (`0` elsewhere; program PWM stays `Z` until Task 4.1).
+  - `faultEvents` & `componentOutputs`: `faultEvents` is included only when the sorted fault-key set differs from the last emitted frame (emitting `[]` once when cleared); `componentOutputs` is omitted (`undefined`) until Task 4.1a.
+  - Delivery & `NaN` guard: `getFrame()` returns fresh typed arrays on every call; `subscribeFrames` and `subscribeErrors` return synchronous, idempotent unsubscribe functions; no frame is built when there are no subscribers, and a new subscriber's first frame includes the current fault set; any `NaN` in a Float32 frame output suppresses frame emission and notifies `subscribeErrors`.
 
 #### 5.6.9 `EngineClient` Lifecycle
 

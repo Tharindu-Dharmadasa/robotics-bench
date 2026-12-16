@@ -9,13 +9,12 @@
 
 ## Building now
 
-Task 1.5b-2 — `src/simulation/behavioralEngine.ts` (timer wrapper, dt clamp, speed multiplier, fixed-step accumulator, `getFrame()`)
+Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
 
 ## Next up
 
-1. Task 1.5b-2 — `src/simulation/behavioralEngine.ts` (timer wrapper, dt clamp, speed, accumulator, `getFrame()`)
-2. Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
-3. Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
+1. Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
+2. Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
 
 ## Done
 
@@ -83,17 +82,22 @@ Task 1.5b-2 — `src/simulation/behavioralEngine.ts` (timer wrapper, dt clamp, s
   - Verification: Red phase verified (4 new tests failed, 235 passed); green phase verified (`npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` all pass), with zero changes to `src/types/**` or `src/simulation/unionFindNetlist.ts`.
 - **Task 1.5b-0b — Fix MCU rail flash re-arm in `src/simulation/faultValidator.ts`** (Status: Done)
   - Files updated: `src/simulation/faultValidator.ts` (one-line guard at line 1061 so only MCU `GPIO` pins bypass `nextFlashTimers.has(entry.instanceId)`), `src/simulation/faultValidator.test.ts` (+1 test `(l2)`).
-  - Tests: 1 new test passing (`faultValidator.test.ts` 18 total; 253 total across 12 test files with `behavioralEngine.test.ts` present).
+  - Tests: 1 new test passing (`faultValidator.test.ts` 18 total; 240 total across 11 test files).
   - Verification: Red phase verified (`(l2)` and `l-engine` failed, 251 passed); green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, `npm run test` all pass).
 - **Task 1.5b-1 — `src/simulation/behavioralEngine.ts` (engine core)** (Status: Done)
   - Files created: `src/simulation/behavioralEngine.ts`, `src/simulation/behavioralEngine.test.ts`.
   - Tests: 13 new tests passing (`h1`–`h3`, `k1`–`k3`, `e1`–`e6`, `l-engine`; 253 total across 12 test files).
   - Scope: Three-tier invalidation core (`loadTopology`, Tier 2 setters with immediate `dtSec = 0` re-solve/validate, pure synchronous `step(dtSec)`), `EngineProgram` runtime with 1-tick input sampling latency (`DIGITAL_READ_THRESHOLD_FRACTION = 0.5`), `ManualPinOverride`, `start()`/`pause()`/`setPower()`/`resetFaults()`, and read-only `getState()`.
   - Known limitations: `BIDIRECTIONAL` program roles excluded from `activeProgramPinAddresses`; `OUTPUT_PWM`/`INPUT`/`INPUT_PULLUP` map to `"Z"` for the solver; `pulseInUs` returns `null`; program drives only the first `MCU` ordered by `instanceId` (code-unit order).
-  - Verification: Red phase verified (13 failed, 239 passed on stub); green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, `npm run test` all pass).
+  - Verification: Red phase verified (13 failed on stub; exact prior passing count cannot be reconstructed; green phase 253 total across 12 files).
 - **Task 1.5b-2a — Export `pinI2tLimitA2s` from `src/simulation/faultValidator.ts`** (Status: Done)
   - Files updated: `src/simulation/faultValidator.ts` (1-line `export` on `pinI2tLimitA2s`, no behavior change), `src/simulation/faultValidator.test.ts` (+2 tests `i2t-1`, `i2t-2`).
   - Tests: 2 new tests passing (`faultValidator.test.ts` 20 total; 255 total across 12 test files).
+  - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass.
+- **Task 1.5b-2 — `src/simulation/behavioralEngine.ts` (timer, dt clamp, speed, accumulator, frame)** (Status: Done)
+  - Files updated: `src/simulation/behavioralEngine.ts`, `src/simulation/behavioralEngine.test.ts`, `src/docs/sandbox/ARCHITECTURE.md`, `src/docs/sandbox/PROGRESS.md`.
+  - Tests: 26 new tests passing (`m1`–`m12`, `n1`–`n2`, `f1`–`f12`; `behavioralEngine.test.ts` 39 total; 281 total across 12 test files).
+  - Scope: Injectable `EngineScheduler`, `startLoop()`/`stopLoop()` separate from `start()`/`pause()`, `advance(rawDtSec)` with invalid-dt guard, `0.05s` clamp, speed multiplier `{0.25, 0.5, 1, 2}`, `FIXED_DT_SEC = 1/60` (`1e-9` epsilon), `maxSubsteps` cap (default `MAX_SUBSTEPS = 8`) dropping leftover above cap, accumulator reset on `setPower`, `getFrame()` returning fresh typed arrays without `getState()`, `componentHeat` via `pinI2tLimitA2s`, `flowRoles` `FAULT` (2) assignment, `netLogicLevels` + manual PWM duty/freq, change-only `faultEvents`, `subscribeFrames`/`subscribeErrors`, and `NaN` frame suppression.
   - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass.
 
 ## Blocked / needs my input
@@ -124,7 +128,7 @@ _(none)_
 | 1.5b-0b| `faultValidator.ts` (MCU rail flash re-arm fix)                  | **Done**    | 1/1   | `faultValidator.test.ts` (+1 `(l2)`)                                             |
 | 1.5b-1 | `behavioralEngine.ts` (engine core)                              | **Done**    | 13/13 | `behavioralEngine.test.ts` (13)                                                  |
 | 1.5b-2a| `faultValidator.ts` (export `pinI2tLimitA2s`)                    | **Done**    | 2/2   | `faultValidator.test.ts` (+2 `i2t-1`, `i2t-2`)                                   |
-| 1.5b-2 | `behavioralEngine.ts` (timer, dt clamp, speed, accumulator, frame)| Not started |       |                                                                                  |
+| 1.5b-2 | `behavioralEngine.ts` (timer, dt clamp, speed, accumulator, frame)| **Done**    | 26/26 | `behavioralEngine.test.ts` (39 total: 13 + 26)                                 |
 | 1.6a   | `worker.ts`, `engineClient.ts`                                   | Not started |       |                                                                                  |
 | 1.6b   | `telemetryStore.ts` + blink-LED integration test                 | Not started |       |                                                                                  |
 
@@ -391,10 +395,19 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-15 | P3–P4: Task 1.5b split into 1.5b-1 (pure synchronous engine core, no `getFrame()`/timers) and 1.5b-2 (timer wrapper, raw-dt clamp, speed multiplier, fixed-step accumulator, `getFrame()`) | Separates synchronous solver/validator/program integration from timing loop and frame packing | `PROGRESS.md`, `behavioralEngine.ts` |
 | 2026-12-15 | P5: Active `EngineProgram` drives only the first `MCU` instance ordered by `instanceId` (code-unit order) | Single-MCU Phase 1 scope | `behavioralEngine.ts` |
 | 2026-12-15 | Q: `setPower(true)` sets `powerEnabled=true`, `running=true`, `paused=false`; `setPower(false)` sets `powerEnabled=false`, `running=false`; `start()`/`pause()` have no effect while unpowered | Matches §5.6.7 power/run lifecycle | `behavioralEngine.ts` |
-| 2026-12-15 | R–T: `step()` is a no-op unless `powerEnabled && running && !paused`; active `ManualPinOverride` replaces program drive for that pin; `DIGITAL_READ_THRESHOLD_FRACTION = 0.5` (`V_rel >= 0.5 * logicHighV`), `readAnalogIn` returns `V_rel` or `null` when floating/no-common-ground (1-tick latency) | Documents explicit digital threshold and 1-tick sampling order | `behavioralEngine.ts` |
-| 2026-12-15 | U–Y: Pass identical `masks.pinDriveStates` to `solveDcNetwork` and `validate`; program reset on `setPower(true)`/`setPower(false)`/`loadProgram` keeps fault latches; Tier 2 setters immediately re-solve and `validate(dtSec = 0)`; `TopologyDescriptor.flows` uses fixed `fromAddress`/`toAddress` from `solveResult.flowSegments`; re-solve only when dirty while `validate()` runs every tick | Ensures consistent fault/solver state even while paused and avoids redundant nodal solves | `behavioralEngine.ts` |
+| 2026-12-15 | R–T: `step()` is a no-op unless `powerEnabled && running && !paused`; active `ManualPinOverride` replaces program drive for that pin; `DIGITAL_READ_THRESHOLD_FRACTION = 0.5` (0.5 is a recommendation, not from the docs) (`V_rel >= 0.5 * logicHighV`), `readAnalogIn` returns `V_rel` or `null` when floating/no-common-ground (1-tick latency) | Documents explicit digital threshold and 1-tick sampling order | `behavioralEngine.ts` |
+| 2026-12-15 | U–Y: Pass identical `masks.pinDriveStates` to `solveDcNetwork` and `validate`; program reset on `setPower(true)`/`setPower(false)`/`loadProgram` keeps fault latches; Tier 2 setters immediately re-solve and `validate(dtSec = 0)`; `TopologyDescriptor.flows` uses fixed `fromAddress`/`toAddress` from `solveResult.flowSegments`; re-solve only when dirty while `validate()` runs every tick; X: `epoch = previous + 1` per `loadTopology`; `componentOrder` = ALL snapshot `instanceIds` sorted (boards included); `flows` contiguous `flowIndex` | Ensures consistent fault/solver state even while paused and avoids redundant nodal solves | `behavioralEngine.ts` |
 | 2026-12-15 | Z: An MCU's non-GPIO pins (rails, GND) do not re-arm an active flash timer; only `GPIO` pins are exempt from the `nextFlashTimers` guard (they set `damagedPinAddresses`, not flash timers) | Prevents `5V`/`GND` overcurrent from resetting the 0.2 s flash timer every tick | `faultValidator.ts` |
 | 2026-12-15 | AI: pinI2tLimitA2s exported (no behavior change) so the engine can derive componentHeat from the validator's own limit; recommendation, approved by me | Allows `behavioralEngine.ts` to compute `componentHeat` using the validator's exact `I²t` limit formula | `faultValidator.ts`, `PROGRESS.md` |
+| 2026-12-15 | AJ: `startLoop()`/`stopLoop()` separated from `start()`/`pause()` with injectable `EngineScheduler`, `advance(rawDtSec)` invalid-dt guard, `1e-9` epsilon, drop leftover above cap, and accumulator reset on `setPower`; recommendation, approved by me | Separates wall-clock timer lifecycle from power/pause state and prevents spiral-of-death catch-up | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-15 | AK: Optional `maxSubsteps` constructor option (default `MAX_SUBSTEPS = 8`); recommendation, approved by me | Allows deterministic testing of substep cap and leftover drop | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-15 | AL: `setSpeed()` validates `{0.25, 0.5, 1, 2}` and throws on any other value (including `NaN`) without mutating speed; recommendation, approved by me | Enforces valid speed multipliers and preserves state on invalid input | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-15 | AM: `componentHeat` per instance = `1` if `BURNT`, else max `I²t / pinI2tLimitA2s(...)` over instance accumulators clamped `0..1`; recommendation, approved by me | Reuses validator's exact limit calculation for HUD/VFX heat telemetry | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-15 | AN: `flowRoles` upgrades solver `0`/`1` to `2` (`FAULT`) when either endpoint touches an active fault's `affectedInstanceIds` or `affectedPinAddresses`; recommendation, approved by me | Highlights faulted current paths in `CurrentFlowOverlay` | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-15 | AO: `netLogicLevels` precedence (floating -> `0`, PWM -> `3`, HIGH/LOW -> `2`/`1`, first-MCU threshold -> `2`/`1`, else `0`) and `ManualPinOverride`-only `netPwmDuties`/`netFreqHz`; recommendation, approved by me | Deterministic net logic reporting before Task 4.1 program PWM | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-15 | AP: `faultEvents` change-only diff by sorted stable key (emitting `[]` once when cleared) and `componentOutputs` omitted until Task 4.1a; recommendation, approved by me | Avoids redundant fault payload copies on steady-state frames | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-15 | AQ: `subscribeFrames`/`subscribeErrors` on engine, fresh typed arrays per `getFrame()`, and `NaN` suppression raising error subscribers; recommendation, approved by me | Prepares zero-copy Comlink transfers and surfaces solver `NaN` bugs | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-15 | AR: `emitFrame()` skips building/updating fault keys when `frameListeners.size === 0`, and `subscribeFrames()` resets `lastEmittedFaultKeys = []` so a new subscriber's first frame includes current faults; recommendation, approved by me | Avoids wasted frame allocations with no listeners and ensures late subscribers receive active faults | `behavioralEngine.ts`, `ARCHITECTURE.md` |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -421,3 +434,14 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 - PWM average DC modeling deferred to Task 4.1; ARCHITECTURE has no formula; `OUTPUT_PWM` is treated as `Z`.
 - Known limitation (1.4b): if both `pinAddr` and `holeAddr` of a breadboard-mounted pin appear as conductor nodes (e.g., one wire targets `PIN` while a strip/wire targets `HOLE`), no conductor edge links them, so injections stay on `pinAddr` and strip edges through `holeAddr` read `0 mA`.
 - Known limitation (1.5a): `dcNodalSolver.ts` reports `0 mA` on self-loop branches (`netA === netB`), so `flowSegments` for a directly shorted GPIO (`GPIO HIGH -> GND`) show `0 mA` even though `faultValidator.ts` evaluates `logicHighV / max(internalOhm, MIN_OHM)`.
+- Known limitation (1.5b-2): `loadTopology` does not clear `programPinModes`, `programPinDigitalLevels`, or `manualOverrides` of removed pins (stale entries).
+- Known limitation (1.5b-2): in `step()`, `sampleInputs()` uses the previous `validate()`'s `noCommonGroundPinAddresses` (1 tick old).
+- Known limitation (1.5b-2): `loadProgram()` calls `getProgram` twice (once directly, once inside `resetProgramRuntime()`).
+- Known limitation (1.5b-2): only active manual overrides produce `netPwmDuties`/`netFreqHz` in frames; program PWM stays `Z` until Task 4.1.
+- Open issue (1.5b-2 / Task 4.2b): after a pin lands in `damagedPinAddresses`, `faultValidator.ts` stops emitting `PIN_OVERCURRENT` for it (line 817), so `FAULT` flow role and `faultEvents` for a shorted GPIO last only about 3 ticks; the frame has no channel for `damagedPinAddresses` — decide before Task 4.2b.
+- Known limitation (1.5b-2): a PWM-driven pin with nothing else wired sits on a floating net (`netFloatingMask === 1`) and reads `Z` (`0`) in `netLogicLevels` until Task 4.1.
+- Open issue (1.5b-2): engine constructor does not validate `maxSubsteps` (`<= 0` or `NaN` means it never steps) or `tickIntervalMs` (`<= 0`).
+- Open issue (1.5b-2): the `NaN` guard in `emitFrame()` uses `Number.isNaN`, so `Infinity`/`-Infinity` passes.
+- Open issue (1.5b-2): `m6` and `m7` prove less than their names say (`m7`'s second half cannot fail because `setPower` resets the accumulator; `m6` does not prove the default cap of `8`).
+- Open issue (1.5b-2): a `NaN` error is reported every tick while the bad `solveResult` persists.
+- Open issue (1.5b-2 / Task 3.4): the `FAULT` flow role is instance-wide (`PIN_OVERCURRENT` on one MCU pin colours every wire that touches any MCU pin red); decide before Task 3.4.
