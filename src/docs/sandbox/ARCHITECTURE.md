@@ -619,6 +619,8 @@ export interface IEngineClient {
 
 - `step(dtSec)` lives on `BehavioralSimulationEngine` (pure, synchronous, used by tests and by the timer wrapper); it is intentionally not part of the RPC interface.
 - `EngineClient` behavior is specified in §5.6.9.
+- The worker owns the timer loop: `init()` calls `engine.startLoop()`, `dispose()` calls `engine.stopLoop()`. `createWorkerApi({ engine })` (`src/simulation/workerApi.ts`) builds the RPC object; `worker.ts` is the bootstrap. Each client frame subscription has its own engine subscription and receives its own copy of every typed array, sent with `Comlink.transfer` by the worker (sender). `getDiagnostics()` exists on the worker API object only and is not part of `IWorkerSimulationEngine`.
+- Subscription ids are monotonic from `1` and shared by the frame and error maps; an unknown or removed id in `unsubscribeFrames` / `unsubscribeErrors` is a no-op that resolves; `subscribeFrames` / `subscribeErrors` after `dispose()` release the incoming proxy and reject with an `Error`; a listener that throws or rejects is isolated and never stops delivery to others; `cloneFrameForTransfer` is exported from `workerApi.ts`.
 
 ### 5.5 Breadboard Grid, Rotated Bounds & Wire Routing
 
@@ -683,8 +685,8 @@ This section is the normative source for solver, fault, timing, and transport be
 
 #### 5.6.7 Power & Time Lifecycle
 
-- `setPower(true)`: starts the loop; resets program runtime, `simTimeSec`, and the `dt` accumulator to `0`; keeps latched faults.
-- `setPower(false)`: stops the loop; zeroes net states and outputs; resets program state and the `dt` accumulator to `0`; keeps latched faults.
+- `setPower(true)`: resets program runtime, `simTimeSec` and the `dt` accumulator to `0`; keeps latched faults; stepping happens because the worker timer loop (started in the worker's `init()`) is running.
+- `setPower(false)`: zeroes net states and outputs; resets program state and the accumulator; keeps latched faults; the timer loop keeps running and no stepping occurs while unpowered.
 - `pause()`: freezes time only (power stays on). Re-solve happens only on `setInputState` / `setManualPin`. `start()` resumes. Both have effect only while powered.
 - `startLoop()` / `stopLoop()` manage the worker timer separately from `start()` / `pause()`; `startLoop()` is idempotent and emits one frame per timer tick even while paused.
 - `setSpeed()` accepts only `{0.25, 0.5, 1, 2}` and throws on any other value (including `NaN`), leaving the current speed unchanged.
@@ -747,6 +749,7 @@ src/
 │   ├── dcNodalSolver.ts         # Finite-R island nodal solver, PWL LEDs & current flows
 │   ├── faultValidator.ts        # Pure validate() + latched burnout & overload sets
 │   ├── behavioralEngine.ts      # Phase 1 worker engine with 3-tier invalidation & fixed-dt
+│   ├── workerApi.ts             # Comlink RPC wrapper around BehavioralSimulationEngine
 │   ├── engineClient.ts          # Main-thread Comlink client wrapping Comlink.proxy
 │   └── worker.ts                # Comlink worker host off the main thread
 ├── store/

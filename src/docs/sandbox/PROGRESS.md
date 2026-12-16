@@ -3,17 +3,17 @@
 > Updated by the AI agent at the end of every task (see ANTIGRAVITY_GUIDE.md). Verify it yourself before committing.
 > Status values: `Not started` · `In progress` · `Done` · `Blocked`
 
-**Last updated:** 2026-12-15 **Branch:** `feat/sandbox`
+**Last updated:** 2026-12-16 **Branch:** `feat/sandbox`
 
 ---
 
 ## Building now
 
-Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
+Task 1.6a-ii — `src/simulation/engineClient.ts`
 
 ## Next up
 
-1. Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
+1. Task 1.6a-ii — `src/simulation/engineClient.ts`
 2. Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
 
 ## Done
@@ -99,6 +99,12 @@ Task 1.6a — `src/simulation/worker.ts`, `src/simulation/engineClient.ts`
   - Tests: 26 new tests passing (`m1`–`m12`, `n1`–`n2`, `f1`–`f12`; `behavioralEngine.test.ts` 39 total; 281 total across 12 test files).
   - Scope: Injectable `EngineScheduler`, `startLoop()`/`stopLoop()` separate from `start()`/`pause()`, `advance(rawDtSec)` with invalid-dt guard, `0.05s` clamp, speed multiplier `{0.25, 0.5, 1, 2}`, `FIXED_DT_SEC = 1/60` (`1e-9` epsilon), `maxSubsteps` cap (default `MAX_SUBSTEPS = 8`) dropping leftover above cap, accumulator reset on `setPower`, `getFrame()` returning fresh typed arrays without `getState()`, `componentHeat` via `pinI2tLimitA2s`, `flowRoles` `FAULT` (2) assignment, `netLogicLevels` + manual PWM duty/freq, change-only `faultEvents`, `subscribeFrames`/`subscribeErrors`, and `NaN` frame suppression.
   - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass.
+- **Task 1.6a-i — `src/simulation/workerApi.ts`, `src/simulation/worker.ts`, `src/simulation/workerApi.test.ts`** (Status: Done)
+  - Files created: `src/simulation/workerApi.ts`, `src/simulation/worker.ts`, `src/simulation/workerApi.test.ts`.
+  - Tests: 13 new tests passing (`w1`–`w13` in `workerApi.test.ts`; 294 total across 13 test files).
+  - Scope: `createWorkerApi({ engine })` implementing `IWorkerSimulationEngine` plus `getDiagnostics()`, `cloneFrameForTransfer(frame)` copying all 9 typed arrays and returning 9 distinct `ArrayBuffer`s for `Comlink.transfer`, per-client engine subscriptions, monotonic shared subscription IDs from `1`, `releaseProxy` cleanup with plain-function guard, idempotent `init()`/`dispose()`, post-dispose rejection with proxy release, isolated listener error handling, and `worker.ts` thin bootstrap with placeholder `getDef: () => undefined` until Task 2.2.
+  - Decisions: AS–BC.
+  - Verification: Red phase verified (`13` failed in `workerApi.test.ts`, `281` passed); green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass).
 
 ## Blocked / needs my input
 
@@ -129,7 +135,8 @@ _(none)_
 | 1.5b-1 | `behavioralEngine.ts` (engine core)                              | **Done**    | 13/13 | `behavioralEngine.test.ts` (13)                                                  |
 | 1.5b-2a| `faultValidator.ts` (export `pinI2tLimitA2s`)                    | **Done**    | 2/2   | `faultValidator.test.ts` (+2 `i2t-1`, `i2t-2`)                                   |
 | 1.5b-2 | `behavioralEngine.ts` (timer, dt clamp, speed, accumulator, frame)| **Done**    | 26/26 | `behavioralEngine.test.ts` (39 total: 13 + 26)                                 |
-| 1.6a   | `worker.ts`, `engineClient.ts`                                   | Not started |       |                                                                                  |
+| 1.6a-i | `workerApi.ts`, `worker.ts` (worker RPC half of 1.6a)            | **Done**    | 13/13 | `workerApi.test.ts` (13)                                                         |
+| 1.6a-ii| `engineClient.ts` (main-thread Comlink client half of 1.6a)      | Not started |       |                                                                                  |
 | 1.6b   | `telemetryStore.ts` + blink-LED integration test                 | Not started |       |                                                                                  |
 
 **Phase 1 gate:** all Phase 1 tests green and I can explain commit → worker → frame flow. `[ ]`
@@ -408,6 +415,17 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-15 | AP: `faultEvents` change-only diff by sorted stable key (emitting `[]` once when cleared) and `componentOutputs` omitted until Task 4.1a; recommendation, approved by me | Avoids redundant fault payload copies on steady-state frames | `behavioralEngine.ts`, `ARCHITECTURE.md` |
 | 2026-12-15 | AQ: `subscribeFrames`/`subscribeErrors` on engine, fresh typed arrays per `getFrame()`, and `NaN` suppression raising error subscribers; recommendation, approved by me | Prepares zero-copy Comlink transfers and surfaces solver `NaN` bugs | `behavioralEngine.ts`, `ARCHITECTURE.md` |
 | 2026-12-15 | AR: `emitFrame()` skips building/updating fault keys when `frameListeners.size === 0`, and `subscribeFrames()` resets `lastEmittedFaultKeys = []` so a new subscriber's first frame includes current faults; recommendation, approved by me | Avoids wasted frame allocations with no listeners and ensures late subscribers receive active faults | `behavioralEngine.ts`, `ARCHITECTURE.md` |
+| 2026-12-16 | AS: Worker owns loop (`init()` calls `engine.startLoop()`, `dispose()` calls `engine.stopLoop()`); recommendation, approved by me | Engine builds frames only while subscribed and power/pause gate stepping | `workerApi.ts`, `ARCHITECTURE.md` |
+| 2026-12-16 | AT: One engine subscription per client subscription; each listener gets its own copy of every typed array sent with `Comlink.transfer`; recommendation, approved by me | `Comlink.transfer` detaches buffers and separate engine subscriptions preserve `lastEmittedFaultKeys` reset per subscriber | `workerApi.ts`, `ARCHITECTURE.md` |
+| 2026-12-16 | AU: `workerApi.ts` holds `createWorkerApi({ engine })`; `worker.ts` is the thin bootstrap; `getDef` / `getProgram` come only from real repo sources; recommendation, approved by me | Allows `workerApi.test.ts` to test over `MessageChannel` without executing `Comlink.expose` on `globalThis` | `workerApi.ts`, `worker.ts`, `ARCHITECTURE.md` |
+| 2026-12-16 | AV: Injectable `FrameScheduler`, lazy `rAF` and lazy `Worker` in `engineClient.ts` (implemented in 1.6a-ii); recommendation, approved by me | Keeps `engineClient.ts` testable without DOM globals and avoids worker creation at import time | `ARCHITECTURE.md` |
+| 2026-12-16 | AW: Split Task 1.6a into `1.6a-i` (`workerApi.ts`, `worker.ts`) and `1.6a-ii` (`engineClient.ts`); recommendation, approved by me | Isolates worker RPC contract from main-thread coalescing and epoch filtering | `PROGRESS.md` |
+| 2026-12-16 | AX: `engineClient` drops all frames while `loadTopology` is in flight, sets `activeEpoch` on resolve, then accepts only `topologyEpoch === activeEpoch` (implemented in 1.6a-ii); recommendation, approved by me | `Comlink.proxy` callbacks use a separate `MessageChannel` so ordering against the `loadTopology` response is not guaranteed | `ARCHITECTURE.md` |
+| 2026-12-16 | AY: `setInputState` returns the promise of the flush carrying its key; pending inputs flush before any other RPC; `dispose()` cancels pending flush (implemented in 1.6a-ii); recommendation, approved by me | Preserves latest-wins coalescing while keeping RPC ordering deterministic | `ARCHITECTURE.md` |
+| 2026-12-16 | AZ: `getDiagnostics()` exists on the worker API object only, not on `IWorkerSimulationEngine`; recommendation, approved by me | Exposes subscription counts for tests/diagnostics without widening the public engine contract | `workerApi.ts`, `ARCHITECTURE.md` |
+| 2026-12-16 | BA: `subscribeFrames` and `subscribeErrors` after `dispose()` release the incoming proxy and reject with an `Error`; recommendation, approved by me | Prevents leaked `MessagePort` proxies and surfaces post-disposal misuse | `workerApi.ts`, `ARCHITECTURE.md` |
+| 2026-12-16 | BB: Listener throws and rejections are isolated so one dead listener never stops delivery to others; recommendation, approved by me | Prevents one failed/stale remote callback from breaking the worker loop or other subscribers | `workerApi.ts`, `ARCHITECTURE.md` |
+| 2026-12-16 | BC: `worker.ts` passes `getDef: () => undefined` and no `getProgram`, with a comment pointing to Task 2.2; approved by me | No component or program registry exists in `src/registry/` yet | `worker.ts`, `PROGRESS.md` |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -445,3 +463,8 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 - Open issue (1.5b-2): `m6` and `m7` prove less than their names say (`m7`'s second half cannot fail because `setPower` resets the accumulator; `m6` does not prove the default cap of `8`).
 - Open issue (1.5b-2): a `NaN` error is reported every tick while the bad `solveResult` persists.
 - Open issue (1.5b-2 / Task 3.4): the `FAULT` flow role is instance-wide (`PIN_OVERCURRENT` on one MCU pin colours every wire that touches any MCU pin red); decide before Task 3.4.
+- Note (1.6a-i): `ARCHITECTURE §5.6.7` wording fixed in 1.6a-i; `TASKS 1.5(k)` still says 'stops the loop' (meaning stepping stops).
+- Open issue (1.6a-i): `worker.ts` is an untested bootstrap (`Comlink.expose` default endpoint is `globalThis`, not importable in the node test environment; `npm run build` will not bundle it until `engineClient` is imported).
+- Open issue (1.6a-i): `worker.ts` `getDef` is a placeholder until Task 2.2, so the real worker builds no nets and `1.6b` must use `createWorkerApi` + fixture `getDef` over a `MessageChannel`.
+- Open issue (1.6a-i): no test proves unsubscribe/dispose removes the engine subscription or releases the proxy (w6 would still pass because a released proxy cannot deliver).
+- Open issue (1.6a-i): init() after dispose() restarts the loop; behavior not specified, decide in 1.6a-ii.
