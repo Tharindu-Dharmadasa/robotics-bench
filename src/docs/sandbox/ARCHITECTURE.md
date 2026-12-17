@@ -711,6 +711,14 @@ This section is the normative source for solver, fault, timing, and transport be
 - `init()` caches its promise; `dispose()` is idempotent. The engine client is owned outside React (module singleton) so StrictMode double-mounts are safe.
 - `setInputState` calls are coalesced into a latest-wins map keyed by `instanceId:controlId`, flushed once per animation frame.
 - Comlink tests use a `MessageChannel` or the Comlink Node adapter, not mocks.
+- **AV (Lazy Endpoint & Injectable `FrameScheduler`):** `createEngineClient(options)` injects `createEndpoint` and `scheduler` (`request` / `cancel`) and exports one lazy default singleton (`engineClient`). Importing `engineClient.ts`, calling `createEngineClient()`, or calling `dispose()` on an unused client creates no `Worker` and touches no `requestAnimationFrame`.
+- **AX (In-Flight Load & Epoch Filtering):** Drop all frames before the first `loadTopology` commit and while any `loadTopology` is in flight (`inFlightLoads > 0`). Track `lastSuccessfulEpoch` across overlapping loads; when `inFlightLoads` returns to `0`, update `activeEpoch` if a load succeeded (leaving `activeEpoch` unchanged if none succeeded), and accept only `frame.topologyEpoch === activeEpoch`.
+- **AY (Input Flush Ordering & Rejection Isolation):** `setInputState` returns the promise of the flush carrying its key. Pending inputs flush synchronously (calling `setInputState` per pending key and cancelling the scheduled frame, without awaiting input resolution) before any other control RPC (every method except `onFrame`/`onError` subscribe and unsubscribe, and `dispose()`). A rejected input rejects only its own `setInputState` promise(s); `dispose()` cancels any scheduled flush and resolves pending input promises without sending them.
+- **BD (Post-Dispose Safety):** After `dispose()`, promise-returning methods (including a cached `init()`) reject with an `Error`; `onFrame`/`onError` return a no-op, and late subscription IDs or old unsubscribe functions never call the released remote.
+- **BE (Dispose Settlement & Proxy Release):** `dispose()` calls `remote.dispose()`, swallows any rejection from `remote.dispose()`, and only after it settles calls `remote[Comlink.releaseProxy]()` and `terminate()`.
+- **BF (Subscribe Rejection Handling):** Rejections from `subscribeFrames` / `subscribeErrors` are absorbed without unhandled rejections.
+- **BG (Per-Subscription Frame Listener State):** Each `onFrame` subscription maintains its own cancellation state, subscription ID, and dropped-frame `faultEvents` buffer.
+- **BH (Change-Only `faultEvents` Carry-Over):** Per `onFrame` subscription, keep only the latest `faultEvents` (including `[]`) from dropped frames, regardless of epoch. On an accepted frame, if it already has `faultEvents`, discard the kept value; otherwise attach the kept value and discard it.
 
 #### 5.6.10 Persistence Limits
 

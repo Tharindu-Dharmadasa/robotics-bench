@@ -3,18 +3,17 @@
 > Updated by the AI agent at the end of every task (see ANTIGRAVITY_GUIDE.md). Verify it yourself before committing.
 > Status values: `Not started` · `In progress` · `Done` · `Blocked`
 
-**Last updated:** 2026-12-16 **Branch:** `feat/sandbox`
+**Last updated:** 2026-12-17 **Branch:** `feat/sandbox`
 
 ---
 
 ## Building now
 
-Task 1.6a-ii — `src/simulation/engineClient.ts`
+Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
 
 ## Next up
 
-1. Task 1.6a-ii — `src/simulation/engineClient.ts`
-2. Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
+1. Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
 
 ## Done
 
@@ -105,6 +104,12 @@ Task 1.6a-ii — `src/simulation/engineClient.ts`
   - Scope: `createWorkerApi({ engine })` implementing `IWorkerSimulationEngine` plus `getDiagnostics()`, `cloneFrameForTransfer(frame)` copying all 9 typed arrays and returning 9 distinct `ArrayBuffer`s for `Comlink.transfer`, per-client engine subscriptions, monotonic shared subscription IDs from `1`, `releaseProxy` cleanup with plain-function guard, idempotent `init()`/`dispose()`, post-dispose rejection with proxy release, isolated listener error handling, and `worker.ts` thin bootstrap with placeholder `getDef: () => undefined` until Task 2.2.
   - Decisions: AS–BC.
   - Verification: Red phase verified (`13` failed in `workerApi.test.ts`, `281` passed); green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass).
+- **Task 1.6a-ii — `src/simulation/engineClient.ts`, `src/simulation/engineClient.test.ts`** (Status: Done)
+  - Files created: `src/simulation/engineClient.ts`, `src/simulation/engineClient.test.ts`.
+  - Tests: 18 new tests passing (`c1`–`c18` in `engineClient.test.ts`; 312 total across 14 test files).
+  - Scope: `createEngineClient(options)` with injectable `createEndpoint` and `FrameScheduler` plus lazy `engineClient` singleton, `Comlink.proxy` listener wrapping with synchronous idempotent unsubscribe (including before ID arrival and post-dispose no-ops), cached `init()`, idempotent `dispose()` awaiting/swallowing `remote.dispose()` before `releaseProxy` + `terminate()`, in-flight/epoch frame filtering, per-subscription latest `faultEvents` carry-over from dropped frames, and latest-wins `setInputState` coalescing flushed synchronously before other RPCs.
+  - Decisions: BD–BH.
+  - Verification: Red phase verified (`17` failed, `1` passed in `engineClient.test.ts`); 5 mutations (a–e) verified to fail expected tests and reverted; green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass). Review round: c10 values changed from true,false,true to true,true,false (expect sw1 false) because the old values could not distinguish latest-wins from first-wins (approved by me); mutation f (no latest-wins update) passed c10 before the edit and failed it after; mutation g (dispose() creates the remote) failed c14.
 
 ## Blocked / needs my input
 
@@ -136,7 +141,7 @@ _(none)_
 | 1.5b-2a| `faultValidator.ts` (export `pinI2tLimitA2s`)                    | **Done**    | 2/2   | `faultValidator.test.ts` (+2 `i2t-1`, `i2t-2`)                                   |
 | 1.5b-2 | `behavioralEngine.ts` (timer, dt clamp, speed, accumulator, frame)| **Done**    | 26/26 | `behavioralEngine.test.ts` (39 total: 13 + 26)                                 |
 | 1.6a-i | `workerApi.ts`, `worker.ts` (worker RPC half of 1.6a)            | **Done**    | 13/13 | `workerApi.test.ts` (13)                                                         |
-| 1.6a-ii| `engineClient.ts` (main-thread Comlink client half of 1.6a)      | Not started |       |                                                                                  |
+| 1.6a-ii| `engineClient.ts` (main-thread Comlink client half of 1.6a)      | **Done**    | 18/18 | `engineClient.test.ts` (18)                                                      |
 | 1.6b   | `telemetryStore.ts` + blink-LED integration test                 | Not started |       |                                                                                  |
 
 **Phase 1 gate:** all Phase 1 tests green and I can explain commit → worker → frame flow. `[ ]`
@@ -426,6 +431,11 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-16 | BA: `subscribeFrames` and `subscribeErrors` after `dispose()` release the incoming proxy and reject with an `Error`; recommendation, approved by me | Prevents leaked `MessagePort` proxies and surfaces post-disposal misuse | `workerApi.ts`, `ARCHITECTURE.md` |
 | 2026-12-16 | BB: Listener throws and rejections are isolated so one dead listener never stops delivery to others; recommendation, approved by me | Prevents one failed/stale remote callback from breaking the worker loop or other subscribers | `workerApi.ts`, `ARCHITECTURE.md` |
 | 2026-12-16 | BC: `worker.ts` passes `getDef: () => undefined` and no `getProgram`, with a comment pointing to Task 2.2; approved by me | No component or program registry exists in `src/registry/` yet | `worker.ts`, `PROGRESS.md` |
+| 2026-12-17 | BD: Post-dispose promise methods (including cached `init()`) reject with `Error`; `onFrame`/`onError` return no-ops and late IDs/old unsubscribes never call the released remote | Prevents post-dispose RPCs or calls on a released Comlink proxy | `engineClient.ts`, `ARCHITECTURE.md` |
+| 2026-12-17 | BE: `dispose()` swallows any `remote.dispose()` rejection before calling `remote[Comlink.releaseProxy]()` and `terminate()` | Ensures worker/proxy cleanup always completes without unhandled rejections | `engineClient.ts`, `ARCHITECTURE.md` |
+| 2026-12-17 | BF: `subscribeFrames`/`subscribeErrors` rejections are absorbed without unhandled rejections | Keeps synchronous `onFrame`/`onError` safe during concurrent `dispose()` | `engineClient.ts`, `ARCHITECTURE.md` |
+| 2026-12-17 | BG: Each `onFrame` subscription owns independent cancellation, subscription ID, and dropped-frame `faultEvents` state | Isolates multiple UI/store subscribers from each other's lifecycle | `engineClient.ts`, `ARCHITECTURE.md` |
+| 2026-12-17 | BH: Per `onFrame` subscription, keep only the latest `faultEvents` (including `[]`) from dropped frames regardless of epoch; on an accepted frame, discard kept value if frame already has `faultEvents`, else attach and discard it | Preserves change-only `faultEvents` across dropped pre-commit/in-flight/stale frames without losing clearances (`[]`) | `engineClient.ts`, `ARCHITECTURE.md` |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -468,3 +478,8 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 - Open issue (1.6a-i): `worker.ts` `getDef` is a placeholder until Task 2.2, so the real worker builds no nets and `1.6b` must use `createWorkerApi` + fixture `getDef` over a `MessageChannel`.
 - Open issue (1.6a-i): no test proves unsubscribe/dispose removes the engine subscription or releases the proxy (w6 would still pass because a released proxy cannot deliver).
 - Open issue (1.6a-i): init() after dispose() restarts the loop; behavior not specified, decide in 1.6a-ii.
+- Open issue (1.6a-ii): A `loadTopology` that throws after `behavioralEngine.ts` line 260 increments `topologyEpoch` inside the engine, leaving `engineClient` dropping frames until the next successful `loadTopology`.
+- Open issue (1.6a-ii): Worker bundling (`new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })`), including `singlefile` mode, is unverified until a built entry imports `engineClient.ts`.
+- Open issue (1.6a-ii): `onError` alone never reports `NaN` output, because `BehavioralSimulationEngine.emitFrame()` returns early with no frame subscribers.
+- Open issue (1.6a-ii): A rejected init() is cached and cannot be retried; consistent with idempotent init(), recommendation, approved by me.
+- Open issue (1.6a-ii): Tests do not assert remote[Comlink.releaseProxy]() is called on dispose(); c17 asserts terminate() only.
