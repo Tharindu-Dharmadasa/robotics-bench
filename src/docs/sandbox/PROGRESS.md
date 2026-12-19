@@ -3,17 +3,17 @@
 > Updated by the AI agent at the end of every task (see ANTIGRAVITY_GUIDE.md). Verify it yourself before committing.
 > Status values: `Not started` · `In progress` · `Done` · `Blocked`
 
-**Last updated:** 2026-12-17 **Branch:** `feat/sandbox`
+**Last updated:** 2026-12-18 **Branch:** `feat/sandbox`
 
 ---
 
 ## Building now
 
-Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
+_(none)_
 
 ## Next up
 
-1. Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
+1. Task 2.0 — Asset intake (`.glb` files + `ASSETS.md`)
 
 ## Done
 
@@ -110,6 +110,15 @@ Task 1.6b — `src/store/telemetryStore.ts` + blink-LED integration test
   - Scope: `createEngineClient(options)` with injectable `createEndpoint` and `FrameScheduler` plus lazy `engineClient` singleton, `Comlink.proxy` listener wrapping with synchronous idempotent unsubscribe (including before ID arrival and post-dispose no-ops), cached `init()`, idempotent `dispose()` awaiting/swallowing `remote.dispose()` before `releaseProxy` + `terminate()`, in-flight/epoch frame filtering, per-subscription latest `faultEvents` carry-over from dropped frames, and latest-wins `setInputState` coalescing flushed synchronously before other RPCs.
   - Decisions: BD–BH.
   - Verification: Red phase verified (`17` failed, `1` passed in `engineClient.test.ts`); 5 mutations (a–e) verified to fail expected tests and reverted; green phase verified (`npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass). Review round: c10 values changed from true,false,true to true,true,false (expect sw1 false) because the old values could not distinguish latest-wins from first-wins (approved by me); mutation f (no latest-wins update) passed c10 before the edit and failed it after; mutation g (dispose() creates the remote) failed c14.
+- **Task 1.6b — `src/store/telemetryStore.ts` + Phase 1 blink integration test** (Status: Done)
+  - Files created: `src/store/telemetryStore.ts`, `src/store/telemetryStore.test.ts`, `src/test/phase1Blink.integration.test.ts`.
+  - Tests: 26 new tests passing (`s1`–`s20` in `telemetryStore.test.ts`, `i1`–`i6` in `phase1Blink.integration.test.ts`; 338 total across 16 test files).
+  - Scope: Non-reactive `createTelemetryStore(options?)` + `telemetryStore` singleton importing only types from `../types/circuit`, epoch-checked latest-wins frame storage, same-epoch no-op vs. new-epoch clearing, per-net circular ring buffers (`SCOPE_RING_CAPACITY = 512`) with `(tickCount, simTimeSec)` deduplication, `Number.isFinite` voltage guard (`0` V + `floating = 1` on missing/`NaN`/`Infinity`), defensive copy `getSamples()`, `RangeError` bounds checks, isolated listener notifications, and headless blink-LED integration test over a real `MessageChannel` (`createWorkerApi` + fixture `getDef` + test-only `blink` stub + `createEngineClient`).
+  - Decisions: `BI`–`BN` (with `BK` amended to record missing/`NaN`/non-finite voltage as `0` V with `floating = 1`, preserve samples on re-watching an already-watched net, and keep same-epoch `setTopology` as a complete no-op).
+  - Approved test edits/additions: `s3` (`getTopology()` reference identity), `i5(b)` (client-side raw frame collection + smoke-test comment), `i6` (`waitUntil` polling replacing `settle()`), `s10` (derived expected times `t(i) = i * 0.1` because `Float64Array` stores the pushed double exactly and literal `0.3` was wrong), `i1` (sorted `componentOrder`), `afterEach` async cleanup + latch array copy; additions `s17`, `s18`, `s19`, `s20`.
+  - Verification: Red phase verified (`21` failed, `313` passed on stub; `2` failed `s17`/`s18`, `334` passed before `Number.isFinite` guard); `s19` and `s20` had no red run (they pass against the implementation); they are proven by `m13`–`m15`. Mutations `m1`–`m15` all failed their expected tests (`m1`: `s4,s6,s13,i5`; `m2`: `s5,i2`; `m3`: `s10`; `m4`: `s10`; `m5`: `s11`; `m6`: `s6,i5`; `m7`: `s12,s17,s18`; `m8`: `s7`; `m9`: `s13`; `m10`: `i2,i4`; `m11`: `s17`; `m12`: `s17,s18`; `m13`: `s19`; `m14`: `s20`; `m15`: `s6,s20`) (each mutation run failed only its expected tests; the agent's reported restore proofs were wrong at the end of the m1-m12 run and the m13-m15 run, see the process failures below; the final state was verified by the reviewer's own hashes); final `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass (`338` in `16` files).
+  - Process failure: mutation m15 was left applied in telemetryStore.ts after the reported final restore proof (2 tests red: s6, s20); found by the reviewer's own run, restored from the verified backup (hash E36E99B8...). Final restore proof must be taken from the workspace file immediately before the last test run.
+  - Process failure 2: after the m1-m12 run reported a matching final restore proof and 336 green, adding s19/s20 gave 4 failures (s17, s18, i2, i4): telemetryStore.ts still contained m12 (200 lines) and phase1Blink.integration.test.ts still contained m10 (544 lines). The agent's stated cause (edit and Copy-Item calls executed out of order within one turn) is unverified; it did not say whether the proof was taken from the workspace or from the backup. Both files were restored from backup. Process rule from now on: one tool call per step, restore proofs taken from the workspace file immediately before the final test run, and the reviewer re-checks the hashes.
 
 ## Blocked / needs my input
 
@@ -142,7 +151,7 @@ _(none)_
 | 1.5b-2 | `behavioralEngine.ts` (timer, dt clamp, speed, accumulator, frame)| **Done**    | 26/26 | `behavioralEngine.test.ts` (39 total: 13 + 26)                                 |
 | 1.6a-i | `workerApi.ts`, `worker.ts` (worker RPC half of 1.6a)            | **Done**    | 13/13 | `workerApi.test.ts` (13)                                                         |
 | 1.6a-ii| `engineClient.ts` (main-thread Comlink client half of 1.6a)      | **Done**    | 18/18 | `engineClient.test.ts` (18)                                                      |
-| 1.6b   | `telemetryStore.ts` + blink-LED integration test                 | Not started |       |                                                                                  |
+| 1.6b   | `telemetryStore.ts` + blink-LED integration test                 | **Done**    | 26/26 | `telemetryStore.test.ts` (20) + `phase1Blink.integration.test.ts` (6)            |
 
 **Phase 1 gate:** all Phase 1 tests green and I can explain commit → worker → frame flow. `[ ]`
 
@@ -436,6 +445,12 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-17 | BF: `subscribeFrames`/`subscribeErrors` rejections are absorbed without unhandled rejections | Keeps synchronous `onFrame`/`onError` safe during concurrent `dispose()` | `engineClient.ts`, `ARCHITECTURE.md` |
 | 2026-12-17 | BG: Each `onFrame` subscription owns independent cancellation, subscription ID, and dropped-frame `faultEvents` state | Isolates multiple UI/store subscribers from each other's lifecycle | `engineClient.ts`, `ARCHITECTURE.md` |
 | 2026-12-17 | BH: Per `onFrame` subscription, keep only the latest `faultEvents` (including `[]`) from dropped frames regardless of epoch; on an accepted frame, discard kept value if frame already has `faultEvents`, else attach and discard it | Preserves change-only `faultEvents` across dropped pre-commit/in-flight/stale frames without losing clearances (`[]`) | `engineClient.ts`, `ARCHITECTURE.md` |
+| 2026-12-18 | BI: `createTelemetryStore(options?)` + `telemetryStore` singleton; no import side effects, no React/zustand/three/DOM globals, imports only types from `../types/circuit` | Keeps transient frame/scope store pure and decoupled from React render cycles | `telemetryStore.ts`, `ARCHITECTURE.md` |
+| 2026-12-18 | BJ: Store re-checks `topologyEpoch` on `pushFrame`; new-epoch `setTopology` clears frame/rings/watches; same-epoch `setTopology` neither clears nor notifies | Defense-in-depth epoch gating and avoids losing scope history on duplicate commits | `telemetryStore.ts`, `ARCHITECTURE.md` |
+| 2026-12-18 | BK: `SCOPE_RING_CAPACITY = 512`; per-net `Float64Array`/`Float32Array`/`Uint8Array` rings with `(tickCount, simTimeSec)` dedupe, defensive copy `getSamples()`, `RangeError` validation, and `Number.isFinite` guard (missing/`NaN`/non-finite recorded as `0` V with `floating = 1`); re-watching keeps samples | Prevents non-finite values from reaching scope consumers and protects internal ring buffers | `telemetryStore.ts`, `ARCHITECTURE.md` |
+| 2026-12-18 | BL: Isolated `() => void` listeners notified over a copy on accepted frame, new-epoch `setTopology`, and `reset()`, with synchronous idempotent unsubscribe | Prevents throwing or self-unsubscribing listeners from breaking other subscribers | `telemetryStore.ts`, `ARCHITECTURE.md` |
+| 2026-12-18 | BM: Phase 1 capstone uses `createWorkerApi({ engine })` + fixture `getDef` over real `MessageChannel` + `createEngineClient`, not `worker.ts` | `worker.ts` `getDef` is the `BC` placeholder until Task 2.2 | `phase1Blink.integration.test.ts`, `TASKS.md` |
+| 2026-12-18 | BN: Test-only blink `EngineProgram` defined inside `phase1Blink.integration.test.ts` (not `src/registry`) | Real `blink` program belongs to Task 4.1 | `phase1Blink.integration.test.ts`, `ARCHITECTURE.md` |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -483,3 +498,7 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 - Open issue (1.6a-ii): `onError` alone never reports `NaN` output, because `BehavioralSimulationEngine.emitFrame()` returns early with no frame subscribers.
 - Open issue (1.6a-ii): A rejected init() is cached and cannot be retried; consistent with idempotent init(), recommendation, approved by me.
 - Open issue (1.6a-ii): Tests do not assert remote[Comlink.releaseProxy]() is called on dispose(); c17 asserts terminate() only.
+- Open issue (1.6b): `onError` reports `NaN` only if a frame subscriber exists (still true; the bridge in 3.1 must subscribe to both).
+- Open issue (1.6b): `telemetryStore` keeps no history of `faultEvents` (the bridge/HUD must read them from accepted frames).
+- Open issue (1.6b): the scope has no UI until Task 4.2.
+- Open issue (1.6b): `i5(b)` is a smoke test; client epoch filtering with a truly in-flight stale frame is proven only by `c16` (`engineClient.test.ts`).

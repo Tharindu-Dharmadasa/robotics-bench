@@ -704,6 +704,7 @@ This section is the normative source for solver, fault, timing, and transport be
   - `netLogicLevels`, `netPwmDuties`, `netFreqHz`: per net, floating -> `0` (`Z`), else any effective `"PWM"` drive -> `3`, else any `"HIGH"` -> `2` or `"LOW"` -> `1` (`HIGH` wins on contention), else compare net voltage against `DIGITAL_READ_THRESHOLD_FRACTION * logicHighV` of the first MCU (`0` if no MCU). Because the DC solver models `"PWM"` as `"Z"` until Task 4.1, a PWM-driven pin with nothing else wired sits on a floating net and reads `0` (`Z`) in `netLogicLevels` until Task 4.1. `netPwmDuties` and `netFreqHz` come solely from active `ManualPinOverride` entries (`0` elsewhere; program PWM stays `Z` until Task 4.1).
   - `faultEvents` & `componentOutputs`: `faultEvents` is included only when the sorted fault-key set differs from the last emitted frame (emitting `[]` once when cleared); `componentOutputs` is omitted (`undefined`) until Task 4.1a.
   - Delivery & `NaN` guard: `getFrame()` returns fresh typed arrays on every call; `subscribeFrames` and `subscribeErrors` return synchronous, idempotent unsubscribe functions; no frame is built when there are no subscribers, and a new subscriber's first frame includes the current fault set; any `NaN` in a Float32 frame output suppresses frame emission and notifies `subscribeErrors`.
+  - Telemetry store behavior is specified in 5.6.11.
 
 #### 5.6.9 `EngineClient` Lifecycle
 
@@ -726,6 +727,15 @@ This section is the normative source for solver, fault, timing, and transport be
 - All numbers must be finite; desk positions within `±5 m`; wire `color` must match `/^#[0-9a-fA-F]{6}$/`.
 - Use `.strict()` schemas and the ID regex on record keys.
 - Share data goes in the URL hash; offer `.json` export when the link exceeds a safe length.
+
+#### 5.6.11 Telemetry Store
+
+- **BI (Factory, Singleton & Pure Boundary):** `createTelemetryStore(options?: { scopeCapacity?: number })` plus a named export `export const telemetryStore = createTelemetryStore()` (there is no default export). No side effects at import; no React, `zustand`, `three`, `window`, `document`, or `requestAnimationFrame`; imports only types from `../types/circuit`. API: `setTopology(d)`, `getTopology()`, `pushFrame(f)`, `getFrame()`, `subscribe(l)`, `watchNet(netIndex)`, `unwatchNet(netIndex)`, `getSamples(netIndex)`, `reset()`.
+- **BJ (Epoch Gate & Topology Clearing):** `pushFrame` returns `false` if no topology is set or `frame.topologyEpoch !== topology.topologyEpoch` (the store checks the epoch itself, in addition to `EngineClient`). `setTopology` with a different epoch clears the latest frame, all rings, and the watch list. Same-epoch `setTopology` neither clears nor notifies. Only the latest accepted frame is kept by reference.
+- **BK (Scope Ring Buffers):** `SCOPE_RING_CAPACITY = 512` exported constant (default capacity). One ring per watched net: `times` (`Float64Array`), `volts` (`Float32Array`), `floating` (`Uint8Array`, copy of `netFloatingMask[netIndex]`). Samples are taken only from accepted frames and only for watched nets. A missing, `NaN`, or infinite voltage is recorded as `0` V with `floating = 1`. A sample is skipped when both `frame.tickCount` and `frame.simTimeSec` equal those of the last sample of that ring. Watching an already-watched net keeps its samples. `getSamples` returns oldest-to-newest copies (mutating them does not change the store). `watchNet` throws `RangeError` if `netIndex` is not an integer in `[0, topology.nets.length)` or no topology is set. `createTelemetryStore` throws `RangeError` if `scopeCapacity` is not an integer `>= 1`.
+- **BL (Listeners):** Listener is `() => void`, called after an accepted frame, after a new-epoch `setTopology`, and after `reset()`. A throwing listener is isolated (others still run). Unsubscribe is synchronous and idempotent; iteration uses a copy so unsubscribing inside a callback is safe.
+- **BM (Phase 1 Capstone Harness):** The Phase 1 capstone uses `createWorkerApi({ engine })` + fixture `getDef` over a real `MessageChannel` + `createEngineClient`, not `worker.ts` (`worker.ts` `getDef` is the BC placeholder).
+- **BN (Test-Only Blink Program):** The blink program is a test-only `EngineProgram` defined inside the integration test file (not in `src/registry`). Real blink = Task 4.1.
 
 ---
 

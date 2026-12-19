@@ -271,6 +271,7 @@ drops frames whose topologyEpoch != active epoch, ring buffer for oscilloscope s
 Then write the Phase 1 capstone test: headless blink-LED circuit through the REAL worker
 (loadTopology -> loadProgram(blink) -> setPower(true) -> N ticks -> LED current toggles, no stale-epoch frame accepted).
 If a blink program does not exist yet, use a minimal test-only program stub and note it in PROGRESS.md.
+Until Task 2.2 the headless blink test uses createWorkerApi with fixture getDef and a test-only program stub over a MessageChannel, because worker.ts getDef is a placeholder (BC).
 Done when: Phase 1 acceptance criteria in TASKS.md are all green.
 ```
 
