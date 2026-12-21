@@ -3,7 +3,7 @@
 > Updated by the AI agent at the end of every task (see ANTIGRAVITY_GUIDE.md). Verify it yourself before committing.
 > Status values: `Not started` · `In progress` · `Done` · `Blocked`
 
-**Last updated:** 2026-12-18 **Branch:** `feat/sandbox`
+**Last updated:** 2026-12-21 **Branch:** `feat/sandbox`
 
 ---
 
@@ -13,7 +13,8 @@ _(none)_
 
 ## Next up
 
-1. Task 2.0 — Asset intake (`.glb` files + `ASSETS.md`)
+1. Decide Task 2.0b first: a generated, photo-textured Uno with exact pins is under consideration and NOT decided — decide before Task 2.1.
+2. Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`)
 
 ## Done
 
@@ -119,6 +120,16 @@ _(none)_
   - Verification: Red phase verified (`21` failed, `313` passed on stub; `2` failed `s17`/`s18`, `334` passed before `Number.isFinite` guard); `s19` and `s20` had no red run (they pass against the implementation); they are proven by `m13`–`m15`. Mutations `m1`–`m15` all failed their expected tests (`m1`: `s4,s6,s13,i5`; `m2`: `s5,i2`; `m3`: `s10`; `m4`: `s10`; `m5`: `s11`; `m6`: `s6,i5`; `m7`: `s12,s17,s18`; `m8`: `s7`; `m9`: `s13`; `m10`: `i2,i4`; `m11`: `s17`; `m12`: `s17,s18`; `m13`: `s19`; `m14`: `s20`; `m15`: `s6,s20`) (each mutation run failed only its expected tests; the agent's reported restore proofs were wrong at the end of the m1-m12 run and the m13-m15 run, see the process failures below; the final state was verified by the reviewer's own hashes); final `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass (`338` in `16` files).
   - Process failure: mutation m15 was left applied in telemetryStore.ts after the reported final restore proof (2 tests red: s6, s20); found by the reviewer's own run, restored from the verified backup (hash E36E99B8...). Final restore proof must be taken from the workspace file immediately before the last test run.
   - Process failure 2: after the m1-m12 run reported a matching final restore proof and 336 green, adding s19/s20 gave 4 failures (s17, s18, i2, i4): telemetryStore.ts still contained m12 (200 lines) and phase1Blink.integration.test.ts still contained m10 (544 lines). The agent's stated cause (edit and Copy-Item calls executed out of order within one turn) is unverified; it did not say whether the proof was taken from the workspace or from the backup. Both files were restored from backup. Process rule from now on: one tool call per step, restore proofs taken from the workspace file immediately before the final test run, and the reviewer re-checks the hashes.
+- **Task 2.0 — Asset intake (`public/models/ASSETS.md` + checker)** (Status: Done)
+  - Files created: `public/models/ASSETS.md`, `src/test/assetCheck.ts`, `src/test/assets.test.ts`. Docs updated: `src/docs/sandbox/TASKS.md`, `src/docs/sandbox/ANTIGRAVITY_GUIDE.md`, `src/docs/sandbox/ARCHITECTURE.md`, `src/docs/sandbox/RULES.md` (new section 7, rule 21), `src/docs/sandbox/PROGRESS.md`.
+  - Prior-agent note: the three new files were written by the previous agent before plan approval after its quota ran out, and were adopted after review.
+  - Scope: `ASSETS.md` holds one real row, `arduino_uno` → `fig-01.glb` (`present`, `CC-BY-4.0`, attribution + Sketchfab source, measured 8136 triangles / 4491236 bytes / 2048 texturePx, budgets 5242880 / 12000 / 2048), plus license allowlist, default budgets, total cap `8 MiB`, planned names, and documented gltf-transform/meshopt commands (not run; no package installs, no `gltf-transform` in `package.json`). `fig-01.glb` has 34 primitives (all 34 have both `indices` and `POSITION`) and 11 PNGs (ten 2048², one 8×8).
+  - Checker: `src/test/assetCheck.ts` exports only `AssetIssueCode` (18 codes), `AssetIssue`, `parseAssetsMd`, `readGlbStats`, `checkAssets`, and `checkModelUrl`; pure, never throws, no console. Parses only the first Markdown table of `ASSETS.md`; scans `public/models` for `.glb` case-insensitively; validates GLB v2 header/chunks/JSON, triangle counts (`indices` preferred over `POSITION`; mode 4 `floor(n/3)`; mode 5/6 `max(n-2, 0)`), PNG signature + IHDR dimensions, license allowlist, attribution/https source for CC-BY-*, doc-vs-measured equality, per-row budgets, default `8 MiB` total cap, uppercase `.GLB` files, and `modelUrl` resolution via `checkModelUrl`.
+  - Decisions: strict license regex `/^(CC0-1\.0|CC-BY-3\.0|CC-BY-4\.0|project-owned)$/`; duplicate `file` names across different `defId`s are allowed; an empty budget cell counts as over budget; an unknown status yields `STATUS_MISMATCH`; `DOC_MISMATCH` row numbers must equal measured values; uppercase `.GLB` scanning added after review (case-sensitive `.glb` was a real gap) so uppercase `.GLB` files on disk count toward budgets and fail `NO_ROW` unless matched (row `file` cells stay lowercase `.glb`); c17/c18 cover uppercase `.GLB`; `fig-01.glb` mapped from `arduino_uno`.
+  - Tests: 56 passing in `src/test/assets.test.ts` (33 original spec tests + 21 added = 54, then `c18` +1 = 55, then the g6 1-index case +1 = 56). Extra tests beyond the spec list include p1–p4 table parser cases, c17/c18 uppercase `.GLB`, g1–g8 GLB/PNG stats, u1–u4 `checkModelUrl`, and r1/r2 real-repo checks. Red phase verified on a stub: 49 failed / 6 passed; the 6 stub-passing tests were p4, g6 mode 5 with 2 indices, c1, c14, u1, and r1.
+  - Approved test edits/additions (test strengthened with approval): p4 asserts `rows` length 1 and explicit `arduino_uno` row fields (`defId`, `file`, `triangles: 8136`, `bytes: 4491236`) for both LF and CRLF; g6 adds `[5, 1, 0]` (mode 5, 1 index → 0 triangles); g5 adds valid-control fixtures for wrong magic, version 1, and malformed JSON; g8 adds valid-control fixtures for wrong PNG signature and wrong IHDR chunk type.
+  - Mutation testing M1–M25: all killed their expected test IDs except M18 (remove magic-byte check) initially did not fail g5 because its wrong-magic fixture had no JSON chunk; after the approved g5/g8 strengthening, M18 kills g5's wrong-magic case. M22 (`src/test/assetCheck.ts:97` `text.split(/\r?\n/)` split on CRLF only) was caught by p4; a CRLF-only split regression is harmless in other tests because cells are trimmed, but p4 catches the LF break. Re-run mutations M26 (remove `version !== 2` check), M27 (swallow malformed-JSON parse error), M28 (remove PNG signature check), and M29 (remove IHDR chunk-type check) all killed their target g5/g8 cases. The g6 mode 5 two-index case is redundant (survives M19 and M25) and is kept, not removed.
+  - Verification: 56 tests in `assets.test.ts`, 394 tests in 17 files, `npm run build` / `npm run lint` / `npm run typecheck` pass, lint has 1 old warning at `App.tsx:397` (0 errors).
 
 ## Blocked / needs my input
 
@@ -153,13 +164,13 @@ _(none)_
 | 1.6a-ii| `engineClient.ts` (main-thread Comlink client half of 1.6a)      | **Done**    | 18/18 | `engineClient.test.ts` (18)                                                      |
 | 1.6b   | `telemetryStore.ts` + blink-LED integration test                 | **Done**    | 26/26 | `telemetryStore.test.ts` (20) + `phase1Blink.integration.test.ts` (6)            |
 
-**Phase 1 gate:** all Phase 1 tests green and I can explain commit → worker → frame flow. `[ ]`
+**Phase 1 gate:** all Phase 1 tests green and I can explain commit → worker → frame flow. `[ ]` Phase 1 gate not ticked; explain-flow check deferred to before Task 3.1.
 
 ### Phase 2 — Calibrator and vertical slice
 
 | ID  | Task                                      | Status      | Notes                     |
 | --- | ----------------------------------------- | ----------- | ------------------------- |
-| 2.0 | Asset intake (`.glb` files + `ASSETS.md`) | Not started | I must supply the models  |
+| 2.0 | Asset intake (`.glb` files + `ASSETS.md`) | **Done**    | 56/56 in `assets.test.ts`; `fig-01.glb` logged, more models from user |
 | 2.1 | `PinCalibrator.tsx`                       | Not started |                           |
 | 2.2 | Vertical-slice manifests                  | Not started | Uno needs calibrated pins |
 
@@ -451,6 +462,11 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 | 2026-12-18 | BL: Isolated `() => void` listeners notified over a copy on accepted frame, new-epoch `setTopology`, and `reset()`, with synchronous idempotent unsubscribe | Prevents throwing or self-unsubscribing listeners from breaking other subscribers | `telemetryStore.ts`, `ARCHITECTURE.md` |
 | 2026-12-18 | BM: Phase 1 capstone uses `createWorkerApi({ engine })` + fixture `getDef` over real `MessageChannel` + `createEngineClient`, not `worker.ts` | `worker.ts` `getDef` is the `BC` placeholder until Task 2.2 | `phase1Blink.integration.test.ts`, `TASKS.md` |
 | 2026-12-18 | BN: Test-only blink `EngineProgram` defined inside `phase1Blink.integration.test.ts` (not `src/registry`) | Real `blink` program belongs to Task 4.1 | `phase1Blink.integration.test.ts`, `ARCHITECTURE.md` |
+| 2026-12-21 | BO: Task 2.0 asset intake uses the first Markdown table of `public/models/ASSETS.md` as the ledger and a pure checker `src/test/assetCheck.ts` (18 issue codes, never throws, no console) verified by Vitest `src/test/assets.test.ts`; no `scripts/check-assets.ts` and no dependency/package changes | Keeps asset checks pure, testable with Vitest, and avoids adding `gltf-transform` to the repo | `ASSETS.md`, `assetCheck.ts`, `assets.test.ts`, `TASKS.md`, `ANTIGRAVITY_GUIDE.md` |
+| 2026-12-21 | BP: Strict license allowlist with exactly four values: `CC0-1.0`, `CC-BY-3.0`, `CC-BY-4.0`, `project-owned`; `CC-BY-*` rows require non-empty attribution and `https://` source | Prevents NC/ND/SA or marketplace assets from being redistributed in `public/` | `ASSETS.md`, `assetCheck.ts`, `RULES.md` |
+| 2026-12-21 | BQ: Per-row `budgetBytes`/`budgetTriangles`/`budgetTexturePx`; empty budget cell counts as over budget; default total cap `8 MiB`; duplicate `file` names across different `defId`s are allowed; `DOC_MISMATCH` requires row numbers to equal measured stats | `fig-01.glb` is shared by one defId today; blank budget cells fail safe instead of silently passing | `assetCheck.ts`, `assets.test.ts`, `RULES.md` |
+| 2026-12-21 | BR: Ledger row `file` cells must be lowercase `.glb`; on-disk scan is case-insensitive (`toLowerCase()` at `assetCheck.ts:446`); uppercase `.GLB` counts toward budgets and yields `NO_ROW` unless matched (c17/c18); unknown status yields `STATUS_MISMATCH` | Fixes the real uppercase `.GLB` gap found in review | `assetCheck.ts`, `assets.test.ts`, `RULES.md` |
+| 2026-12-21 | BS: Test strengthenings approved by me: p4 explicit row count/fields for LF and CRLF, g6 `[5,1,0]` case, g5 and g8 valid-control fixtures; g6 mode 5 two-index case is redundant and kept; M22 line 97 splitter mutation caught by p4 (CRLF-only regression harmless because cells are trimmed) | Isolates each fixture defect behind a valid control and documents redundant cases | `assets.test.ts`, `PROGRESS.md` |
 
 ## Fixture constants (fill in during Task 1.2d, then treat as fixed)
 
@@ -502,3 +518,13 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 - Open issue (1.6b): `telemetryStore` keeps no history of `faultEvents` (the bridge/HUD must read them from accepted frames).
 - Open issue (1.6b): the scope has no UI until Task 4.2.
 - Open issue (1.6b): `i5(b)` is a smoke test; client epoch filtering with a truly in-flight stale frame is proven only by `c16` (`engineClient.test.ts`).
+- Open issue (2.0): `fig-01.glb` units/axis are unverified (world bbox about 1.164 × 0.822 × 0.184 model units; thin axis Z, probably needs rotation) — confirm in Task 2.1/2.2.
+- Open issue (2.0): `fig-01.glb` remains uncompressed (ten 2048×2048 PNGs ≈ 224 MB GPU memory; target ≤ 1.5 MB and 1024 px). gltf-transform/meshopt commands are documented in `ASSETS.md` only; `@gltf-transform/cli` is not installed and no package scripts changed.
+- Open issue (2.0): `CC-BY-4.0` requires a visible credits line in the application UI; not built in this task.
+- Open issue (2.0): `public/models/ASSETS.md` is served publicly at `/models/ASSETS.md`; keep private notes out of it.
+- Open issue (2.0): the checker only accepts bufferView-based `image/png` textures; WebP/KTX2 yield `UNSUPPORTED_IMAGE` until `readGlbStats` is extended.
+- Open issue (2.0): only `arduino_uno` → `fig-01.glb` is logged; other planned models (ESP32-S3, L298N, HC-SR04, SG90, etc.) have no files or defIds yet.
+- Open issue (2.0): Task 2.2 must feed every manifest `modelUrl` through `checkModelUrl`.
+- Open issue (2.0): the file name `fig-01.glb` is load-bearing for the old app (`App.tsx:183`, `Viewport3D.tsx:1156`): never rename or move it.
+- Open issue (2.0): a generated, photo-textured Uno with exact pins (Task 2.0b) is under consideration and NOT decided; decide it before Task 2.1.
+- Open issue (2.0): the defId `arduino_uno` is my decision.

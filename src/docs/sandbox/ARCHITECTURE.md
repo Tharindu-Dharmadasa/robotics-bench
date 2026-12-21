@@ -742,6 +742,9 @@ This section is the normative source for solver, fault, timing, and transport be
 ## 6. Recommended Folder Structure
 
 ```text
+public/
+└── models/
+    └── ASSETS.md                # Asset ledger: source, license, measured stats & budgets
 src/
 ├── types/
 │   ├── circuit.ts               # SafeId, PinAddress, PinRef, ComponentDef, Placement, Faults
@@ -782,6 +785,8 @@ src/
 │   ├── wireRouter.ts            # Rotated AABB clearance & cached TubeGeometry builder
 │   └── persistenceCodec.ts      # schemaVersion migrations, Zod parse & lz-string share URLs
 ├── test/
+│   ├── assetCheck.ts            # Pure checker: ASSETS.md parser, GLB stats & asset budgets
+│   ├── assets.test.ts           # Vitest suite for asset ledger, GLB/PNG stats & modelUrl resolution
 │   └── fixtures.ts              # Test-only manifest factories (uncalibrated flag)
 └── components/
     ├── workbench/

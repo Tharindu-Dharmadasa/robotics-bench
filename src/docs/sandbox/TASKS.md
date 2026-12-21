@@ -49,10 +49,12 @@ This plan orders work by risk: lock down types, canonical grid math, and the pur
 
 ### Task 2.0 — Asset Intake
 
-- Place models in `public/models/<defId>.glb` and track source and license for each in `public/models/ASSETS.md`.
-- Compress with gltf-transform/meshopt and set a triangle and file-size budget per model.
+- Models live at `public/models/<file>`, where `file` defaults to `<defId>.glb` and the `ASSETS.md` `file` column maps `defId` -> filename (`arduino_uno` -> `fig-01.glb`). Track source and license for each in `public/models/ASSETS.md` (first Markdown table: `defId`, `file`, `status`, `license`, `attribution`, `source`, `triangles`, `bytes`, `texturePx`, `budgetBytes`, `budgetTriangles`, `budgetTexturePx`, `notes`; measured stats must match the row, with `CC0-1.0` / `CC-BY-3.0` / `CC-BY-4.0` / `project-owned` licenses only).
+- Document gltf-transform/meshopt compression and resize commands in `public/models/ASSETS.md` for local use later; do not add `gltf-transform` to `package.json` or run compression in this task. Set per-row triangle, byte, and texture-pixel budgets (default total cap `8 MiB`).
+- Enforce intake with `src/test/assetCheck.ts` (pure checker, exports `parseAssetsMd`, `readGlbStats`, `checkAssets`, `checkModelUrl`, and the issue types) and Vitest `src/test/assets.test.ts` (no `scripts/check-assets.ts`).
+- Task 2.2 must run `checkModelUrl` for every manifest `modelUrl` (test) before it is accepted.
 - Generate pin positions procedurally for passives on the 2.54 mm pitch; reserve the calibrator for modules (Uno, ESP32-S3, L298N, HC-SR04, SG90).
-- **Acceptance Criteria:** every manifest's `modelUrl` resolves, every asset is logged with a license, and no model exceeds its budget.
+- **Acceptance Criteria:** every manifest's `modelUrl` resolves, every asset is logged with a license, and no model exceeds its budget. `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` pass.
 
 ### Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`)
 
@@ -62,7 +64,7 @@ This plan orders work by risk: lock down types, canonical grid math, and the pur
 ### Task 2.2 — Vertical Slice Manifests (`arduinoUno`, `dcSupply`, `breadboard830`, `passives`)
 
 - Create calibrated manifests in `src/registry/components/` for `breadboard830.ts` (procedural grid from `GridSpec`), `dcSupply.ts`, `arduinoUno.ts`, and `passives.ts` (`220Ω` resistor, `1kΩ` resistor, LED, 4-leg pushbutton, potentiometer).
-- **Acceptance Criteria:** `manifestValidation.test.ts` passes for all vertical-slice manifests with `uncalibrated = false`.
+- **Acceptance Criteria:** `manifestValidation.test.ts` passes for all vertical-slice manifests with `uncalibrated = false`. Models live at `public/models/<file>`, where `file` defaults to `<defId>.glb` and the `ASSETS.md` `file` column maps `defId` -> filename (`arduino_uno` -> `fig-01.glb`). Task 2.2 must run `checkModelUrl` for every manifest `modelUrl` (test) before it is accepted.
 
 ---
 
