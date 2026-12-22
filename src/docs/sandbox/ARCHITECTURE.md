@@ -744,7 +744,10 @@ This section is the normative source for solver, fault, timing, and transport be
 ```text
 public/
 └── models/
-    └── ASSETS.md                # Asset ledger: source, license, measured stats & budgets
+    ├── ASSETS.md                # Asset ledger: source, license, measured stats & budgets
+    └── arduino_uno.glb          # Generated project-owned Uno R3 model (Task 2.0b)
+scripts/
+└── generate-uno.ts              # Thin Node wrapper writing public/models/arduino_uno.glb
 src/
 ├── types/
 │   ├── circuit.ts               # SafeId, PinAddress, PinRef, ComponentDef, Placement, Faults
@@ -787,7 +790,13 @@ src/
 ├── test/
 │   ├── assetCheck.ts            # Pure checker: ASSETS.md parser, GLB stats & asset budgets
 │   ├── assets.test.ts           # Vitest suite for asset ledger, GLB/PNG stats & modelUrl resolution
+│   ├── unoModel.test.ts         # Vitest suite for generated Uno R3 geometry, pins & GLB determinism
 │   └── fixtures.ts              # Test-only manifest factories (uncalibrated flag)
+├── tools/
+│   └── uno/
+│       ├── unoLayout.ts         # Uno R3 board, hole & 32-pin layout data
+│       ├── buildUno.ts          # Deterministic Three.js Uno R3 scene builder
+│       └── exportUno.ts         # GLTFExporter binary wrapper with Node FileReader guard
 └── components/
     ├── workbench/
     │   ├── SandboxCanvas.tsx    # R3F Canvas, OrbitControls lock, renderer.info check

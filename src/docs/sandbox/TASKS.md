@@ -56,9 +56,16 @@ This plan orders work by risk: lock down types, canonical grid math, and the pur
 - Generate pin positions procedurally for passives on the 2.54 mm pitch; reserve the calibrator for modules (Uno, ESP32-S3, L298N, HC-SR04, SG90).
 - **Acceptance Criteria:** every manifest's `modelUrl` resolves, every asset is logged with a license, and no model exceeds its budget. `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` pass.
 
+### Task 2.0b — Generated Uno R3 Model
+
+- Generate `public/models/arduino_uno.glb` deterministically in Three.js (`src/tools/uno/unoLayout.ts`, `src/tools/uno/buildUno.ts`, `src/tools/uno/exportUno.ts`, `scripts/generate-uno.ts`) with exact 2.54 mm header positions, real square recesses, 4 mounting through-holes, `modelScale: 1`, and bounding box `[0.07508, 0.0125, 0.05334]` m.
+- Uno is generated (not calibrated by hand); Task 2.1's `PinCalibrator.tsx` checks it.
+- Keep `public/models/fig-01.glb` on disk under `legacy_fig_01` for the old app; log `arduino_uno` -> `arduino_uno.glb` (`project-owned`, `0` texturePx) in `public/models/ASSETS.md`.
+- **Acceptance Criteria:** `src/test/unoModel.test.ts` and `src/test/assets.test.ts` pass, deterministic byte-for-byte GLB output matches `public/models/arduino_uno.glb`, and `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` pass.
+
 ### Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`)
 
-- Build an isolated calibration tool for `.glb` assets supporting raycast surface picking, **snap-to-nearest-mesh-vertex**, numeric `X/Y/Z` nudge inputs, normal vector editing, `modelScale` preview, and JSON/TypeScript `PinDefinition[]` export.
+- Build an isolated calibration tool for `.glb` assets supporting raycast surface picking, **snap-to-nearest-mesh-vertex**, numeric `X/Y/Z` nudge inputs, normal vector editing, `modelScale` preview, and JSON/TypeScript `PinDefinition[]` export; checks the generated Uno model from Task 2.0b.
 - **Acceptance Criteria:** Picking a pin on a `.glb`, snapping/nudging coordinates numerically, and exporting produces valid TypeScript matching `src/types/circuit.ts`.
 
 ### Task 2.2 — Vertical Slice Manifests (`arduinoUno`, `dcSupply`, `breadboard830`, `passives`)

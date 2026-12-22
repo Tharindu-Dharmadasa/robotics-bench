@@ -297,6 +297,11 @@ size/triangle/texture budget (or the 8 MiB default total cap). Do not download a
 Task 2.2 must run checkModelUrl for every manifest modelUrl (test) before it is accepted.
 ```
 
+### Task 2.0b — Generated Uno R3 model
+
+- Files: `src/tools/uno/unoLayout.ts`, `src/tools/uno/buildUno.ts`, `src/tools/uno/exportUno.ts`, `scripts/generate-uno.ts`, `src/test/unoModel.test.ts`, `public/models/arduino_uno.glb`, `public/models/ASSETS.md`.
+- Uno is generated (route B), not calibrated by hand; `PinCalibrator.tsx` in Task 2.1 checks it.
+
 ### Task 2.1 — Pin calibrator dev tool
 
 ```text

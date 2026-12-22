@@ -1027,7 +1027,28 @@ describe("assetCheck", () => {
     expect(checkAssets(repoRoot)).toEqual([]);
   });
 
-  it("r2 real ASSETS.md parses arduino_uno row with expected measured values", () => {
+  it("r2 real ASSETS.md parses legacy_fig_01 row with expected measured values", () => {
+    const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+    const mdText = fs.readFileSync(
+      path.join(repoRoot, "public", "models", "ASSETS.md"),
+      "utf8"
+    );
+    const parsed = parseAssetsMd(mdText);
+    expect(parsed.issues).toEqual([]);
+    const uno = parsed.rows.find((r) => r.defId === "legacy_fig_01");
+    expect(uno).toBeDefined();
+    expect(uno).toMatchObject({
+      defId: "legacy_fig_01",
+      file: "fig-01.glb",
+      status: "present",
+      triangles: 8136,
+      bytes: 4491236,
+      texturePx: 2048,
+      license: "CC-BY-4.0",
+    });
+  });
+
+  it("r3 real ASSETS.md parses arduino_uno row as project-owned generated model", () => {
     const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
     const mdText = fs.readFileSync(
       path.join(repoRoot, "public", "models", "ASSETS.md"),
@@ -1039,12 +1060,10 @@ describe("assetCheck", () => {
     expect(uno).toBeDefined();
     expect(uno).toMatchObject({
       defId: "arduino_uno",
-      file: "fig-01.glb",
+      file: "arduino_uno.glb",
       status: "present",
-      triangles: 8136,
-      bytes: 4491236,
-      texturePx: 2048,
-      license: "CC-BY-4.0",
+      license: "project-owned",
+      texturePx: 0,
     });
   });
 });
