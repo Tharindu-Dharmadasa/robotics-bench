@@ -289,7 +289,7 @@ Done when: Phase 1 acceptance criteria in TASKS.md are all green.
 TASK 2.0. Read TASKS Task 2.0.
 Create public/models/ASSETS.md (first table: defId, file, status, license, attribution, source, triangles, bytes,
 texturePx, budgetBytes, budgetTriangles, budgetTexturePx, notes; default budgets and gltf-transform/meshopt commands below).
-Models live at public/models/<file>, where file defaults to <defId>.glb and the ASSETS.md file column maps defId -> filename (arduino_uno -> fig-01.glb).
+Models live at public/models/<file>, where file defaults to <defId>.glb and the ASSETS.md file column maps defId -> filename (arduino_uno -> arduino_uno.glb).
 Chosen: pure checker src/test/assetCheck.ts + Vitest src/test/assets.test.ts (NO scripts/check-assets.ts).
 It fails if a manifest modelUrl doesn't resolve to a public/models/<file> entry, a .glb file has no row or the ledger has
 duplicate/bad rows or licenses, a row's recorded stats disagree with the measured GLB/PNG, or a file exceeds its
@@ -301,6 +301,12 @@ Task 2.2 must run checkModelUrl for every manifest modelUrl (test) before it is 
 
 - Files: `src/tools/uno/unoLayout.ts`, `src/tools/uno/buildUno.ts`, `src/tools/uno/exportUno.ts`, `scripts/generate-uno.ts`, `src/test/unoModel.test.ts`, `public/models/arduino_uno.glb`, `public/models/ASSETS.md`.
 - Uno is generated (route B), not calibrated by hand; `PinCalibrator.tsx` in Task 2.1 checks it.
+
+### Task 2.0c — Uno visual realism
+
+- Files: `src/tools/uno/unoLayout.ts`, `src/tools/uno/buildUno.ts`, `src/test/unoModel.test.ts`, `public/models/arduino_uno.glb`, `public/models/ASSETS.md`.
+- Rule: positions from the board file, pins exact, body sizes approximate and labelled. Component centres are referenced from the official Arduino Uno R3 Rev3e board file (CC BY-SA 4.0); use original procedural Three.js geometry only, with no CAD files, footprint outlines, silkscreen art, traces, textures or logos.
+- Keep all pins, headers, mounting holes, board size, bounding box and USB-B overhang/top height unchanged; board colour `0x00878f`; deterministic, under 20,000 triangles and 1.5 MiB.
 
 ### Task 2.1 — Pin calibrator dev tool
 
@@ -323,7 +329,7 @@ Create in src/registry/components/: breadboard830.ts (procedural GridSpec, 2.54 
 and arduinoUno.ts (pins pasted from my calibrator export, which I'll provide).
 No react/three imports. Add manifestValidation.test.ts that runs every manifest with uncalibrated=false.
 Order: do breadboard/dcSupply/passives first; do arduinoUno only after I provide the calibrated pins.
-Models live at public/models/<file>, where file defaults to <defId>.glb and the ASSETS.md file column maps defId -> filename (arduino_uno -> fig-01.glb).
+Models live at public/models/<file>, where file defaults to <defId>.glb and the ASSETS.md file column maps defId -> filename (arduino_uno -> arduino_uno.glb).
 Task 2.2 must run checkModelUrl for every manifest modelUrl (test) before it is accepted.
 ```
 

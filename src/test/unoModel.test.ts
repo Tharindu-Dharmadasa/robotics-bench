@@ -69,6 +69,38 @@ const EXPECTED_HOLES = [
   { name: "hole_4", xMil: 2600, yMil: 1400, safeOffsetMm: [-3, 0] as const },
 ];
 
+interface ExpectedPart {
+  name: string;
+  xMil: number | null;
+  yMil: number;
+}
+
+const EXPECTED_PARTS: ExpectedPart[] = [
+  { name: "usb_b", xMil: null, yMil: 1500 },
+  { name: "barrel_jack", xMil: 195, yMil: 307 },
+  { name: "reset_button", xMil: 250, yMil: 1945 },
+  { name: "icsp_header", xMil: 2555, yMil: 1100 },
+  { name: "icsp1_header", xMil: 720, yMil: 1820 },
+  { name: "atmega328p", xMil: 1825, yMil: 645 },
+  { name: "crystal_16mhz", xMil: 745, yMil: 1030 },
+  { name: "capacitor_1", xMil: 1005, yMil: 360 },
+  { name: "capacitor_2", xMil: 725, yMil: 360 },
+  { name: "atmega16u2", xMil: 785, yMil: 1365 },
+  { name: "regulator", xMil: 305, yMil: 685 },
+  { name: "diode_d1", xMil: 850, yMil: 110 },
+  { name: "fuse_f1", xMil: 160, yMil: 1045 },
+  { name: "opamp_u5", xMil: 750, yMil: 800 },
+  { name: "resonator_y2", xMil: 1625, yMil: 980 },
+  { name: "led_on", xMil: 2300, yMil: 1440 },
+  { name: "led_rx", xMil: 1100, yMil: 1350 },
+  { name: "led_tx", xMil: 1100, yMil: 1440 },
+  { name: "led_l", xMil: 1100, yMil: 1660 },
+  { name: "rn_1", xMil: 1100, yMil: 940 },
+  { name: "rn_2", xMil: 1100, yMil: 1550 },
+  { name: "rn_3", xMil: 505, yMil: 1450 },
+  { name: "rn_4", xMil: 2300, yMil: 1330 },
+];
+
 function milToSceneXZ(xMil: number, yMil: number): { xMm: number; zMm: number } {
   return {
     xMm: xMil * MIL_TO_MM - X_OFFSET_MM,
@@ -98,6 +130,10 @@ function countGeometryTriangles(geom: THREE.BufferGeometry): number {
   }
   const pos = geom.getAttribute("position");
   return pos ? Math.floor(pos.count / 3) : 0;
+}
+
+function boxesOverlapXZ(a: THREE.Box3, b: THREE.Box3): boolean {
+  return a.min.x < b.max.x && a.max.x > b.min.x && a.min.z < b.max.z && a.max.z > b.min.z;
 }
 
 describe("Arduino Uno R3 generated model", () => {
@@ -227,7 +263,8 @@ describe("Arduino Uno R3 generated model", () => {
   it("7. downward ray through each mounting hole misses the board; ray 3 mm beside it hits", () => {
     const scene = buildUnoScene();
     scene.updateMatrixWorld(true);
-    const targets = collectRaycastTargets(scene);
+    const board = scene.getObjectByName("board_pcb");
+    expect(board, "Missing board_pcb").toBeDefined();
     const raycaster = new THREE.Raycaster();
     const down = new THREE.Vector3(0, -1, 0);
 
@@ -236,7 +273,7 @@ describe("Arduino Uno R3 generated model", () => {
       const { xMm, zMm } = milToSceneXZ(hole.xMil, hole.yMil);
 
       raycaster.set(new THREE.Vector3(xMm / 1000, 0.02, zMm / 1000), down);
-      const holeHits = raycaster.intersectObjects(targets, false);
+      const holeHits = raycaster.intersectObject(board!, false);
       expect(holeHits.length, `Ray through ${hole.name} should miss board`).toBe(0);
 
       const rimOffsetsMm: ReadonlyArray<readonly [number, number]> = [
@@ -247,7 +284,7 @@ describe("Arduino Uno R3 generated model", () => {
       ];
       for (const [ox, oz] of rimOffsetsMm) {
         raycaster.set(new THREE.Vector3((xMm + ox) / 1000, 0.02, (zMm + oz) / 1000), down);
-        const rimHits = raycaster.intersectObjects(targets, false);
+        const rimHits = raycaster.intersectObject(board!, false);
         expect(
           rimHits.length,
           `Ray at ${hole.name} offset (${ox}, ${oz}) mm should miss board`
@@ -257,7 +294,7 @@ describe("Arduino Uno R3 generated model", () => {
       const besideX = (xMm + hole.safeOffsetMm[0]) / 1000;
       const besideZ = (zMm + hole.safeOffsetMm[1]) / 1000;
       raycaster.set(new THREE.Vector3(besideX, 0.02, besideZ), down);
-      const besideHits = raycaster.intersectObjects(targets, false);
+      const besideHits = raycaster.intersectObject(board!, false);
       expect(besideHits.length, `Ray 3 mm beside ${hole.name} should hit board`).toBeGreaterThan(0);
       expect(Math.abs(besideHits[0].point.y * 1000 - BOARD_TOP_Y_MM)).toBeLessThanOrEqual(0.01);
     }
@@ -330,6 +367,74 @@ describe("Arduino Uno R3 generated model", () => {
       expect(dxMm, `label_${expected.id} dx=${dxMm.toFixed(3)} mm`).toBeLessThanOrEqual(1.27);
       expect(dzMm, `label_${expected.id} dz=${dzMm.toFixed(3)} mm`).toBeGreaterThanOrEqual(1.5);
       expect(dzMm, `label_${expected.id} dz=${dzMm.toFixed(3)} mm`).toBeLessThanOrEqual(4.0);
+    }
+  });
+
+  it("12. each named part exists and its bbox centre x,z matches the board table within 0.5 mm", () => {
+    const scene = buildUnoScene();
+    scene.updateMatrixWorld(true);
+
+    for (const expected of EXPECTED_PARTS) {
+      const node = scene.getObjectByName(expected.name);
+      expect(node, `Missing ${expected.name}`).toBeDefined();
+      const box = new THREE.Box3().setFromObject(node!);
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      const { xMm, zMm } = milToSceneXZ(expected.xMil ?? 0, expected.yMil);
+
+      if (expected.xMil !== null) {
+        const dxMm = Math.abs(center.x * 1000 - xMm);
+        expect(dxMm, `${expected.name} dx=${dxMm.toFixed(3)} mm`).toBeLessThanOrEqual(0.5);
+      }
+      const dzMm = Math.abs(center.z * 1000 - zMm);
+      expect(dzMm, `${expected.name} dz=${dzMm.toFixed(3)} mm`).toBeLessThanOrEqual(0.5);
+    }
+
+    const icspHeader = scene.getObjectByName("icsp_header");
+    expect(icspHeader, "Missing icsp_header").toBeDefined();
+    const icspSize = new THREE.Box3().setFromObject(icspHeader!).getSize(new THREE.Vector3());
+    expect(icspSize.z, "icsp_header should be longer in z than x").toBeGreaterThan(icspSize.x);
+
+    const icsp1Header = scene.getObjectByName("icsp1_header");
+    expect(icsp1Header, "Missing icsp1_header").toBeDefined();
+    const icsp1Size = new THREE.Box3().setFromObject(icsp1Header!).getSize(new THREE.Vector3());
+    expect(icsp1Size.x, "icsp1_header should be longer in x than z").toBeGreaterThan(icsp1Size.z);
+  });
+
+  it("13. all named parts exist and no label_ bbox overlaps any part or header shell in x-z", () => {
+    const scene = buildUnoScene();
+    scene.updateMatrixWorld(true);
+
+    const partBoxes = EXPECTED_PARTS.map((expected) => {
+      const node = scene.getObjectByName(expected.name);
+      expect(node, `Missing ${expected.name}`).toBeDefined();
+      return { name: expected.name, box: new THREE.Box3().setFromObject(node!) };
+    });
+
+    const shellBoxes = ["power", "analog", "digital_high", "digital_low"].map((group) => {
+      const name = `header_${group}_shell`;
+      const node = scene.getObjectByName(name);
+      expect(node, `Missing ${name}`).toBeDefined();
+      return { name, box: new THREE.Box3().setFromObject(node!) };
+    });
+
+    const labelNodes: THREE.Mesh[] = [];
+    scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.name.startsWith("label_")) {
+        labelNodes.push(obj);
+      }
+    });
+    expect(labelNodes).toHaveLength(32);
+
+    const obstacles = [...partBoxes, ...shellBoxes];
+    for (const label of labelNodes) {
+      const labelBox = new THREE.Box3().setFromObject(label);
+      for (const obstacle of obstacles) {
+        expect(
+          boxesOverlapXZ(labelBox, obstacle.box),
+          `${label.name} overlaps ${obstacle.name} in x-z`
+        ).toBe(false);
+      }
     }
   });
 });

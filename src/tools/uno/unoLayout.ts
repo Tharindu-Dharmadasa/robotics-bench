@@ -142,3 +142,54 @@ export const MOUNTING_HOLES: readonly MountingHoleSpec[] = [
   makeHole("hole_3", 2600, 300),
   makeHole("hole_4", 2600, 1400),
 ];
+
+export interface UnoPartCenterSpec {
+  name: string;
+  xMil: number | null;
+  yMil: number;
+  xMm: number | null;
+  zMm: number;
+}
+
+function makePartCenter(
+  name: string,
+  xMil: number | null,
+  yMil: number
+): UnoPartCenterSpec {
+  const { xMm, zMm } = milToSceneXZ(xMil ?? 0, yMil);
+  return {
+    name,
+    xMil,
+    yMil,
+    xMm: xMil === null ? null : xMm,
+    zMm,
+  };
+}
+
+// Component centres from the official Arduino Uno Rev3e board file (CC BY-SA 4.0),
+// reference only. USB-B x is determined by its 6.5 mm overhang instead of the table.
+export const UNO_PART_CENTERS: Readonly<Record<string, UnoPartCenterSpec>> = {
+  usb_b: makePartCenter("usb_b", null, 1500),
+  barrel_jack: makePartCenter("barrel_jack", 195, 307),
+  reset_button: makePartCenter("reset_button", 250, 1945),
+  icsp_header: makePartCenter("icsp_header", 2555, 1100),
+  icsp1_header: makePartCenter("icsp1_header", 720, 1820),
+  atmega328p: makePartCenter("atmega328p", 1825, 645),
+  crystal_16mhz: makePartCenter("crystal_16mhz", 745, 1030),
+  capacitor_1: makePartCenter("capacitor_1", 1005, 360),
+  capacitor_2: makePartCenter("capacitor_2", 725, 360),
+  atmega16u2: makePartCenter("atmega16u2", 785, 1365),
+  regulator: makePartCenter("regulator", 305, 685),
+  diode_d1: makePartCenter("diode_d1", 850, 110),
+  fuse_f1: makePartCenter("fuse_f1", 160, 1045),
+  opamp_u5: makePartCenter("opamp_u5", 750, 800),
+  resonator_y2: makePartCenter("resonator_y2", 1625, 980),
+  led_on: makePartCenter("led_on", 2300, 1440),
+  led_rx: makePartCenter("led_rx", 1100, 1350),
+  led_tx: makePartCenter("led_tx", 1100, 1440),
+  led_l: makePartCenter("led_l", 1100, 1660),
+  rn_1: makePartCenter("rn_1", 1100, 940),
+  rn_2: makePartCenter("rn_2", 1100, 1550),
+  rn_3: makePartCenter("rn_3", 505, 1450),
+  rn_4: makePartCenter("rn_4", 2300, 1330),
+};

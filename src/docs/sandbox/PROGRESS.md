@@ -13,8 +13,7 @@ _(none)_
 
 ## Next up
 
-1. Task 2.0c: Uno realism, part by part (sourced sizes and positions only)
-2. Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`) (checks the generated Uno model)
+1. Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`) (checks the generated Uno model)
 
 ## Done
 
@@ -120,12 +119,18 @@ _(none)_
   - Verification: Red phase verified (`21` failed, `313` passed on stub; `2` failed `s17`/`s18`, `334` passed before `Number.isFinite` guard); `s19` and `s20` had no red run (they pass against the implementation); they are proven by `m13`–`m15`. Mutations `m1`–`m15` all failed their expected tests (`m1`: `s4,s6,s13,i5`; `m2`: `s5,i2`; `m3`: `s10`; `m4`: `s10`; `m5`: `s11`; `m6`: `s6,i5`; `m7`: `s12,s17,s18`; `m8`: `s7`; `m9`: `s13`; `m10`: `i2,i4`; `m11`: `s17`; `m12`: `s17,s18`; `m13`: `s19`; `m14`: `s20`; `m15`: `s6,s20`) (each mutation run failed only its expected tests; the agent's reported restore proofs were wrong at the end of the m1-m12 run and the m13-m15 run, see the process failures below; the final state was verified by the reviewer's own hashes); final `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass (`338` in `16` files).
   - Process failure: mutation m15 was left applied in telemetryStore.ts after the reported final restore proof (2 tests red: s6, s20); found by the reviewer's own run, restored from the verified backup (hash E36E99B8...). Final restore proof must be taken from the workspace file immediately before the last test run.
   - Process failure 2: after the m1-m12 run reported a matching final restore proof and 336 green, adding s19/s20 gave 4 failures (s17, s18, i2, i4): telemetryStore.ts still contained m12 (200 lines) and phase1Blink.integration.test.ts still contained m10 (544 lines). The agent's stated cause (edit and Copy-Item calls executed out of order within one turn) is unverified; it did not say whether the proof was taken from the workspace or from the backup. Both files were restored from backup. Process rule from now on: one tool call per step, restore proofs taken from the workspace file immediately before the final test run, and the reviewer re-checks the hashes.
+- **Task 2.0c — Uno visual realism** (Status: Done)
+  - Files updated: `src/tools/uno/unoLayout.ts`, `src/tools/uno/buildUno.ts`, `src/test/unoModel.test.ts`, `public/models/arduino_uno.glb`, `public/models/ASSETS.md`, `src/docs/sandbox/TASKS.md`, `src/docs/sandbox/ANTIGRAVITY_GUIDE.md`, `src/docs/sandbox/PROGRESS.md`.
+  - Scope: 23 named parts procedurally modelled at reference positions from the official Arduino Uno R3 Rev3e board file (CC BY-SA 4.0, reference only; no CAD files, footprint outlines, silkscreen art, traces, textures or logos copied): USB-B hollow metal shell with -X opening, barrel jack with round socket, reset button, both ICSP headers, chips with legs and pin-1 dots, crystal, capacitors, LEDs and small passives. Pins, headers, mounting holes, board size, bbox `[0.07508, 0.0125, 0.05334]` m and USB-B overhang/top height unchanged; board colour `0x00878f`.
+  - Decisions: positions from the board file, pins exact, body sizes approximate and labelled in code; top-row labels only use 0.8 mm char height and +0.00182 m z offset (bottom-row labels unchanged); `icsp1_header` base depth 4.4 mm to clear top-row labels without moving pins or its centre; measured output 5126 triangles / 611248 bytes (budgets 20000 / 1572864). Mutation testing skipped for cosmetic geometry (my decision).
+  - Approved test edits/additions: test 7 now raycasts `board_pcb` only (same hole/rim/3 mm beside checks); test 12 added (23 named parts exist; bbox centre x,z within 0.5 mm, `usb_b` z only; ICSP header orientation checks); test 13 added (23 parts exist; no `label_<id>` bbox overlaps any part or `header_<group>_shell` in x-z).
+  - Verification: `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass; 13/13 in `src/test/unoModel.test.ts`; `public/models/ASSETS.md` updated with measured 5126 triangles and 611248 bytes.
 - **Task 2.0b — Generated Uno R3 model** (Status: Done)
   - Files created: `src/tools/uno/unoLayout.ts`, `src/tools/uno/buildUno.ts`, `src/tools/uno/exportUno.ts`, `scripts/generate-uno.ts`, `src/test/unoModel.test.ts`, `public/models/arduino_uno.glb`.
   - Files updated: `public/models/ASSETS.md`, `src/test/assets.test.ts` (test edit approved by user: `r2` defId changed to `legacy_fig_01`, `r3` added for `arduino_uno`), `src/docs/sandbox/TASKS.md`, `src/docs/sandbox/ARCHITECTURE.md`, `src/docs/sandbox/ANTIGRAVITY_GUIDE.md`, `src/docs/sandbox/PROGRESS.md`.
   - Decisions: Route B (generated procedural Uno R3, user's decision); Uno is generated, not calibrated by hand (calibrator checks it in Task 2.1); `scripts/generate-uno.ts` kept as a thin wrapper (not covered by `tsconfig.json` or `eslint.config.js`); `exportUno.ts` provides `exportUnoGlb()` with Node `FileReader` polyfill; `fig-01.glb` kept on disk under `legacy_fig_01`.
   - Extras beyond prompt spec (7 items): 3x5 vector stroke font (`GLYPHS` / `buildFlatTextGeometry`), gold `contact_<id>` boxes inside header recesses, gold `hole_<n>_pad` annular rings around mounting holes, `silkscreen_uno_r3` mesh name, `reset_button_plunger` cylinder, `header_<group>_base` and `header_<group>_shell` child meshes, and `NodeFileReaderPolyfill` (FileReader polyfill in `exportUno.ts`).
-  - Open issues: Layout values are from the reference design and NOT yet checked against an official drawing; `CC-BY-4.0` credits line for legacy `fig-01.glb` still open.
+  - Open issues: `CC-BY-4.0` credits line for legacy `fig-01.glb` still open. Pins and holes were checked against the official Arduino Uno Rev3e board file during Task 2.0c.
   - Test edits approved by user: test 11 added (label x within 1.27 mm of pin, z offset 1.5 to 4 mm); test 7 strengthened (rays at hole centre +-1.4 mm in x and z must miss).
   - Mutations re-run by user with scripted hash-checked restore: all killed. Earlier agent restore reports for M16 and M17 were false.
   - FileReader polyfill in exportUno.ts is never restored (follow-up).
@@ -182,6 +187,7 @@ _(none)_
 | --- | ----------------------------------------- | ----------- | ------------------------- |
 | 2.0 | Asset intake (`.glb` files + `ASSETS.md`) | **Done**    | 57/57 in `assets.test.ts`; `fig-01.glb` logged as `legacy_fig_01` |
 | 2.0b | Generated Uno R3 model                   | **Done**    | 11/11 in `unoModel.test.ts`; `arduino_uno.glb` generated (route B) |
+| 2.0c | Uno visual realism                       | **Done**    | 13/13 in `unoModel.test.ts`; 5126 tris / 611248 bytes              |
 | 2.1 | `PinCalibrator.tsx`                       | Not started | Checks generated Uno R3   |
 | 2.2 | Vertical-slice manifests                  | Not started | Uno needs calibrated pins |
 
@@ -534,8 +540,6 @@ This prototype is **independent** of the sandbox architecture described in `ARCH
 - Open issue (2.0): `CC-BY-4.0` requires a visible credits line in the application UI; not built in this task.
 - Open issue (2.0): `public/models/ASSETS.md` is served publicly at `/models/ASSETS.md`; keep private notes out of it.
 - Open issue (2.0): the checker only accepts bufferView-based `image/png` textures; WebP/KTX2 yield `UNSUPPORTED_IMAGE` until `readGlbStats` is extended.
-- Open issue (2.0): only `arduino_uno` → `fig-01.glb` is logged; other planned models (ESP32-S3, L298N, HC-SR04, SG90, etc.) have no files or defIds yet.
 - Open issue (2.0): Task 2.2 must feed every manifest `modelUrl` through `checkModelUrl`.
 - Open issue (2.0): the file name `fig-01.glb` is load-bearing for the old app (`App.tsx:183`, `Viewport3D.tsx:1156`): never rename or move it.
-- Open issue (2.0): a generated, photo-textured Uno with exact pins (Task 2.0b) is under consideration and NOT decided; decide it before Task 2.1.
 - Open issue (2.0): the defId `arduino_uno` is my decision.

@@ -63,6 +63,12 @@ This plan orders work by risk: lock down types, canonical grid math, and the pur
 - Keep `public/models/fig-01.glb` on disk under `legacy_fig_01` for the old app; log `arduino_uno` -> `arduino_uno.glb` (`project-owned`, `0` texturePx) in `public/models/ASSETS.md`.
 - **Acceptance Criteria:** `src/test/unoModel.test.ts` and `src/test/assets.test.ts` pass, deterministic byte-for-byte GLB output matches `public/models/arduino_uno.glb`, and `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` pass.
 
+### Task 2.0c — Uno Visual Realism
+
+- Positions from the board file, pins exact, body sizes approximate and labelled. Component centres are referenced from the official Arduino Uno R3 Rev3e board file (CC BY-SA 4.0); no CAD files, footprint outlines, silkscreen art, traces, textures or logos are copied.
+- Add procedural Three.js parts for USB-B, barrel jack, reset button, both ICSP headers, ATmega328P, ATmega16U2, regulator, op-amp, crystal, capacitors, diode, fuse, resonator, LEDs and resistor networks. Keep every pin, header, mounting hole, board size, bounding box `[0.07508, 0.0125, 0.05334]` m, USB-B overhang and top height unchanged; board colour `0x00878f`; under 20,000 triangles and 1.5 MiB; deterministic.
+- **Acceptance Criteria:** `src/test/unoModel.test.ts` and `src/test/assets.test.ts` pass, including part-centre and label-overlap checks; deterministic byte-for-byte GLB output matches `public/models/arduino_uno.glb`; `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` pass.
+
 ### Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`)
 
 - Build an isolated calibration tool for `.glb` assets supporting raycast surface picking, **snap-to-nearest-mesh-vertex**, numeric `X/Y/Z` nudge inputs, normal vector editing, `modelScale` preview, and JSON/TypeScript `PinDefinition[]` export; checks the generated Uno model from Task 2.0b.
@@ -71,7 +77,7 @@ This plan orders work by risk: lock down types, canonical grid math, and the pur
 ### Task 2.2 — Vertical Slice Manifests (`arduinoUno`, `dcSupply`, `breadboard830`, `passives`)
 
 - Create calibrated manifests in `src/registry/components/` for `breadboard830.ts` (procedural grid from `GridSpec`), `dcSupply.ts`, `arduinoUno.ts`, and `passives.ts` (`220Ω` resistor, `1kΩ` resistor, LED, 4-leg pushbutton, potentiometer).
-- **Acceptance Criteria:** `manifestValidation.test.ts` passes for all vertical-slice manifests with `uncalibrated = false`. Models live at `public/models/<file>`, where `file` defaults to `<defId>.glb` and the `ASSETS.md` `file` column maps `defId` -> filename (`arduino_uno` -> `fig-01.glb`). Task 2.2 must run `checkModelUrl` for every manifest `modelUrl` (test) before it is accepted.
+- **Acceptance Criteria:** `manifestValidation.test.ts` passes for all vertical-slice manifests with `uncalibrated = false`. Models live at `public/models/<file>`, where `file` defaults to `<defId>.glb` and the `ASSETS.md` `file` column maps `defId` -> filename (`arduino_uno` -> `arduino_uno.glb`). Task 2.2 must run `checkModelUrl` for every manifest `modelUrl` (test) before it is accepted.
 
 ---
 

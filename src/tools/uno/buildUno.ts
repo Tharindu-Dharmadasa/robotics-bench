@@ -13,9 +13,10 @@ import {
   MM_TO_M,
   MOUNTING_HOLES,
   UNO_HEADERS,
+  UNO_PART_CENTERS,
+  USB_PROTRUDE_MM,
   X_OFFSET_MM,
   Z_OFFSET_MM,
-  milToSceneXZ,
   type HeaderGroupSpec,
 } from "./unoLayout.ts";
 
@@ -239,12 +240,571 @@ function buildHeaderGroup(
   return group;
 }
 
+// Component centres are reference positions from the official Arduino Uno Rev3e
+// board file (CC BY-SA 4.0); no CAD geometry, footprints, silkscreen art or traces
+// are copied. Everything below is original procedural Three.js geometry. Body
+// dimensions are approximate; pin, header and mounting-hole positions are exact.
+interface UnoMaterials {
+  blackPlastic: THREE.Material;
+  silverMetal: THREE.Material;
+  gold: THREE.Material;
+  chip: THREE.Material;
+  darkCavity: THREE.Material;
+  redButton: THREE.Material;
+  ledBody: THREE.Material;
+  fuseBody: THREE.Material;
+  pin1Dot: THREE.Material;
+}
+
+const mm = (valueMm: number): number => valueMm * MM_TO_M;
+
+function getPartCenter(name: string): { xMm: number; zMm: number } {
+  const center = UNO_PART_CENTERS[name];
+  if (!center || center.xMm === null) {
+    throw new Error(`Missing Uno part center: ${name}`);
+  }
+  return { xMm: center.xMm, zMm: center.zMm };
+}
+
+function makePartGroup(
+  name: string,
+  xMm: number,
+  zMm: number,
+  boardTopM: number
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = name;
+  group.position.set(mm(xMm), boardTopM, mm(zMm));
+  return group;
+}
+
+function addBox(
+  group: THREE.Group,
+  widthMm: number,
+  heightMm: number,
+  depthMm: number,
+  material: THREE.Material,
+  xMm = 0,
+  zMm = 0,
+  bottomMm = 0
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(mm(widthMm), mm(heightMm), mm(depthMm)),
+    material
+  );
+  mesh.position.set(mm(xMm), mm(bottomMm + heightMm / 2), mm(zMm));
+  group.add(mesh);
+  return mesh;
+}
+
+function addCylinderY(
+  group: THREE.Group,
+  radiusMm: number,
+  heightMm: number,
+  radialSegments: number,
+  material: THREE.Material,
+  xMm = 0,
+  zMm = 0,
+  bottomMm = 0
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+      mm(radiusMm),
+      mm(radiusMm),
+      mm(heightMm),
+      radialSegments
+    ),
+    material
+  );
+  mesh.position.set(mm(xMm), mm(bottomMm + heightMm / 2), mm(zMm));
+  group.add(mesh);
+  return mesh;
+}
+
+function addCylinderX(
+  group: THREE.Group,
+  radiusMm: number,
+  lengthMm: number,
+  radialSegments: number,
+  material: THREE.Material,
+  xMm: number,
+  yMm: number,
+  zMm: number
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+      mm(radiusMm),
+      mm(radiusMm),
+      mm(lengthMm),
+      radialSegments
+    ),
+    material
+  );
+  mesh.rotation.z = Math.PI / 2;
+  mesh.position.set(mm(xMm), mm(yMm), mm(zMm));
+  group.add(mesh);
+  return mesh;
+}
+
+function buildUsbB(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const usbLengthMm = 16;
+  const usbWidthMm = 12;
+  const usbHeightMm = 10.9; // -4.65 mm + 10.9 mm = +6.25 mm
+  const centerX = -X_OFFSET_MM - USB_PROTRUDE_MM + usbLengthMm / 2;
+  const group = makePartGroup(
+    "usb_b",
+    centerX,
+    UNO_PART_CENTERS.usb_b.zMm,
+    boardTopM
+  );
+  const wallMm = 1.0;
+
+  // Hollow metal shell with a dark cavity and visible opening on the -X face.
+  addBox(
+    group,
+    usbLengthMm,
+    wallMm,
+    usbWidthMm,
+    mats.silverMetal,
+    0,
+    0,
+    usbHeightMm - wallMm
+  );
+  addBox(group, usbLengthMm, wallMm, usbWidthMm, mats.silverMetal, 0, 0, 0);
+  addBox(
+    group,
+    usbLengthMm,
+    usbHeightMm,
+    wallMm,
+    mats.silverMetal,
+    0,
+    (usbWidthMm - wallMm) / 2,
+    0
+  );
+  addBox(
+    group,
+    usbLengthMm,
+    usbHeightMm,
+    wallMm,
+    mats.silverMetal,
+    0,
+    -(usbWidthMm - wallMm) / 2,
+    0
+  );
+  addBox(
+    group,
+    wallMm,
+    usbHeightMm,
+    usbWidthMm,
+    mats.silverMetal,
+    usbLengthMm / 2 - wallMm / 2,
+    0,
+    0
+  );
+  addBox(
+    group,
+    usbLengthMm - 2 * wallMm,
+    usbHeightMm - 2 * wallMm,
+    usbWidthMm - 2 * wallMm,
+    mats.darkCavity,
+    0,
+    0,
+    wallMm
+  );
+  return group;
+}
+
+function buildBarrelJack(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const center = getPartCenter("barrel_jack");
+  const group = makePartGroup("barrel_jack", center.xMm, center.zMm, boardTopM);
+  const widthMm = 13.5;
+  const depthMm = 9.0;
+  const heightMm = 10.5;
+
+  addBox(group, widthMm, heightMm, depthMm, mats.blackPlastic, 0, 0, 0);
+
+  // Round socket and metal pin on the -X face.
+  const frontX = -widthMm / 2;
+  const socketY = heightMm / 2;
+  const bezelLengthMm = 0.25;
+  addCylinderX(
+    group,
+    3.2,
+    bezelLengthMm,
+    16,
+    mats.silverMetal,
+    frontX - 0.075 + bezelLengthMm / 2,
+    socketY,
+    0
+  );
+  const socketLengthMm = 0.35;
+  addCylinderX(
+    group,
+    2.7,
+    socketLengthMm,
+    16,
+    mats.darkCavity,
+    frontX - 0.125 + socketLengthMm / 2,
+    socketY,
+    0
+  );
+  const pinLengthMm = 0.5;
+  addCylinderX(
+    group,
+    0.55,
+    pinLengthMm,
+    12,
+    mats.silverMetal,
+    frontX - 0.18 + pinLengthMm / 2,
+    socketY,
+    0
+  );
+  return group;
+}
+
+function buildResetButton(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const center = getPartCenter("reset_button");
+  const group = makePartGroup("reset_button", center.xMm, center.zMm, boardTopM);
+  const baseHeightMm = 1.8;
+  addBox(group, 6.0, baseHeightMm, 6.0, mats.silverMetal, 0, 0, 0);
+  addCylinderY(group, 2.1, 1.8, 16, mats.redButton, 0, 0, baseHeightMm);
+  return group;
+}
+
+function buildIcspHeader(
+  name: string,
+  colsX: number,
+  rowsZ: number,
+  baseDepthMm: number | null,
+  mats: UnoMaterials,
+  boardTopM: number
+): THREE.Group {
+  const center = getPartCenter(name);
+  const group = makePartGroup(name, center.xMm, center.zMm, boardTopM);
+  const pitchMm = 2.54;
+  const baseWidthMm = colsX * pitchMm;
+  const depthMm = baseDepthMm ?? rowsZ * pitchMm;
+
+  addBox(group, baseWidthMm, 2.5, depthMm, mats.blackPlastic, 0, 0, 0);
+  for (let col = 0; col < colsX; col++) {
+    const px = (col - (colsX - 1) / 2) * pitchMm;
+    for (let row = 0; row < rowsZ; row++) {
+      const pz = (row - (rowsZ - 1) / 2) * pitchMm;
+      addBox(group, 0.64, 6.0, 0.64, mats.gold, px, pz, 0);
+    }
+  }
+  return group;
+}
+
+function buildAtmega328p(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const center = getPartCenter("atmega328p");
+  const group = makePartGroup("atmega328p", center.xMm, center.zMm, boardTopM);
+  const bodyLengthMm = 35.0;
+  const bodyWidthMm = 6.4;
+  const bodyHeightMm = 3.2;
+  const bodyBottomMm = 0.6;
+  const rowOffsetMm = 150 * 0.0254; // 3.81 mm, rows at y = 495 and 795 mil
+
+  addBox(
+    group,
+    bodyLengthMm,
+    bodyHeightMm,
+    bodyWidthMm,
+    mats.chip,
+    0,
+    0,
+    bodyBottomMm
+  );
+
+  for (let i = 0; i < 14; i++) {
+    const px = (i - 6.5) * 2.54; // x = 1175..2475 mil, step 100 mil
+    for (const side of [-1, 1]) {
+      const pinZ = side * rowOffsetMm;
+      addBox(group, 0.64, 1.2, 0.64, mats.silverMetal, px, pinZ, 0);
+      const shoulderDepthMm = rowOffsetMm - bodyWidthMm / 2 + 0.2;
+      const shoulderCenterZ =
+        side * (bodyWidthMm / 2 - 0.2 + shoulderDepthMm / 2);
+      addBox(
+        group,
+        0.64,
+        0.35,
+        shoulderDepthMm,
+        mats.silverMetal,
+        px,
+        shoulderCenterZ,
+        0.85
+      );
+    }
+  }
+
+  addCylinderY(
+    group,
+    0.4,
+    0.07,
+    8,
+    mats.pin1Dot,
+    -15.6,
+    -2.2,
+    bodyBottomMm + bodyHeightMm - 0.01
+  );
+  return group;
+}
+
+function buildAtmega16u2(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const center = getPartCenter("atmega16u2");
+  const group = makePartGroup("atmega16u2", center.xMm, center.zMm, boardTopM);
+  const bodySizeMm = 5.0;
+  const bodyHeightMm = 1.6;
+  const bodyBottomMm = 0.35;
+
+  addBox(
+    group,
+    bodySizeMm,
+    bodyHeightMm,
+    bodySizeMm,
+    mats.chip,
+    0,
+    0,
+    bodyBottomMm
+  );
+
+  const legOffsetsMm: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    legOffsetsMm.push((i - 3.5) * 0.5);
+  }
+  const halfBodyMm = bodySizeMm / 2;
+  const legCenterOffsetMm = halfBodyMm + 0.2;
+  for (const side of [-1, 1]) {
+    for (const offset of legOffsetsMm) {
+      addBox(
+        group,
+        0.7,
+        0.45,
+        0.28,
+        mats.silverMetal,
+        side * legCenterOffsetMm,
+        offset,
+        0.15
+      );
+      addBox(
+        group,
+        0.28,
+        0.45,
+        0.7,
+        mats.silverMetal,
+        offset,
+        side * legCenterOffsetMm,
+        0.15
+      );
+    }
+  }
+
+  addCylinderY(
+    group,
+    0.3,
+    0.06,
+    8,
+    mats.pin1Dot,
+    -1.85,
+    -1.85,
+    bodyBottomMm + bodyHeightMm - 0.01
+  );
+  return group;
+}
+
+function buildRegulator(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const center = getPartCenter("regulator");
+  const group = makePartGroup("regulator", center.xMm, center.zMm, boardTopM);
+  const bodyWidthMm = 3.6;
+  const bodyDepthMm = 6.6;
+  const bodyHeightMm = 2.2;
+  const bodyBottomMm = 0.35;
+
+  addBox(
+    group,
+    bodyWidthMm,
+    bodyHeightMm,
+    bodyDepthMm,
+    mats.chip,
+    0,
+    0,
+    bodyBottomMm
+  );
+
+  for (const side of [-1, 1]) {
+    for (const pinZ of [-2.2, 0, 2.2]) {
+      addBox(
+        group,
+        0.8,
+        0.45,
+        0.55,
+        mats.silverMetal,
+        side * (bodyWidthMm / 2 + 0.25),
+        pinZ,
+        0.1
+      );
+    }
+  }
+
+  addCylinderY(
+    group,
+    0.25,
+    0.06,
+    8,
+    mats.pin1Dot,
+    -1.1,
+    -2.5,
+    bodyBottomMm + bodyHeightMm - 0.01
+  );
+  return group;
+}
+
+function buildOpampU5(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const center = getPartCenter("opamp_u5");
+  const group = makePartGroup("opamp_u5", center.xMm, center.zMm, boardTopM);
+  const bodySizeMm = 3.0;
+  const bodyHeightMm = 1.4;
+  const bodyBottomMm = 0.25;
+
+  addBox(
+    group,
+    bodySizeMm,
+    bodyHeightMm,
+    bodySizeMm,
+    mats.chip,
+    0,
+    0,
+    bodyBottomMm
+  );
+
+  const legOffsetsMm = [-0.9, -0.3, 0.3, 0.9];
+  for (const side of [-1, 1]) {
+    for (const offset of legOffsetsMm) {
+      addBox(
+        group,
+        0.65,
+        0.45,
+        0.25,
+        mats.silverMetal,
+        side * (bodySizeMm / 2 + 0.175),
+        offset,
+        0.1
+      );
+    }
+  }
+
+  addCylinderY(
+    group,
+    0.25,
+    0.06,
+    8,
+    mats.pin1Dot,
+    -0.95,
+    -0.95,
+    bodyBottomMm + bodyHeightMm - 0.01
+  );
+  return group;
+}
+
+function buildCrystal(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const center = getPartCenter("crystal_16mhz");
+  const group = makePartGroup(
+    "crystal_16mhz",
+    center.xMm,
+    center.zMm,
+    boardTopM
+  );
+  const radiusMm = 2.0;
+  const lengthMm = 6.4;
+  const heightScale = 0.78;
+  const heightMm = 2 * radiusMm * heightScale;
+
+  const can = new THREE.Mesh(
+    new THREE.CapsuleGeometry(mm(radiusMm), mm(lengthMm), 4, 12),
+    mats.silverMetal
+  );
+  can.rotation.z = Math.PI / 2;
+  can.scale.set(heightScale, 1, 1);
+  can.position.set(0, mm(heightMm / 2), 0);
+  group.add(can);
+  return group;
+}
+
+function buildCapacitor(
+  name: string,
+  mats: UnoMaterials,
+  boardTopM: number
+): THREE.Group {
+  const center = getPartCenter(name);
+  const group = makePartGroup(name, center.xMm, center.zMm, boardTopM);
+  const baseSizeMm = 5.2;
+  const baseHeightMm = 1.0;
+
+  addBox(
+    group,
+    baseSizeMm,
+    baseHeightMm,
+    baseSizeMm,
+    mats.blackPlastic,
+    0,
+    0,
+    0
+  );
+  addCylinderY(group, 2.2, 5.2, 16, mats.silverMetal, 0, 0, baseHeightMm);
+  return group;
+}
+
+function buildSmdPart(
+  name: string,
+  lengthXMm: number,
+  widthZMm: number,
+  heightMm: number,
+  bodyMat: THREE.Material,
+  termMat: THREE.Material,
+  boardTopM: number
+): THREE.Group {
+  const center = getPartCenter(name);
+  const group = makePartGroup(name, center.xMm, center.zMm, boardTopM);
+  const bodyBottomMm = 0.15;
+
+  addBox(group, lengthXMm, heightMm, widthZMm, bodyMat, 0, 0, bodyBottomMm);
+
+  const capLengthMm = Math.min(0.5, lengthXMm * 0.22);
+  const capHeightMm = Math.min(0.65, heightMm * 0.65);
+  const capWidthMm = widthZMm * 0.84;
+  const capBottomMm = Math.max(0.05, bodyBottomMm - 0.06);
+  for (const side of [-1, 1]) {
+    addBox(
+      group,
+      capLengthMm,
+      capHeightMm,
+      capWidthMm,
+      termMat,
+      side * (lengthXMm / 2 - capLengthMm / 2),
+      0,
+      capBottomMm
+    );
+  }
+  return group;
+}
+
+function buildResonatorY2(mats: UnoMaterials, boardTopM: number): THREE.Group {
+  const center = getPartCenter("resonator_y2");
+  const group = makePartGroup("resonator_y2", center.xMm, center.zMm, boardTopM);
+
+  addBox(group, 3.2, 1.1, 1.6, mats.blackPlastic, 0, 0, 0.2);
+  for (const pinX of [-1.27, 0, 1.27]) {
+    addBox(group, 0.4, 0.5, 0.5, mats.silverMetal, pinX, 0, 0);
+  }
+  return group;
+}
+
 export function buildUnoScene(): THREE.Scene {
   const scene = new THREE.Scene();
   scene.name = "arduino_uno_r3";
 
   const boardMat = new THREE.MeshStandardMaterial({
-    color: 0x006699,
+    color: 0x00878f,
     roughness: 0.45,
     metalness: 0.1,
   });
@@ -274,10 +834,46 @@ export function buildUnoScene(): THREE.Scene {
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
+  const darkCavityMat = new THREE.MeshStandardMaterial({
+    color: 0x050505,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
+  const redButtonMat = new THREE.MeshStandardMaterial({
+    color: 0xc62828,
+    roughness: 0.5,
+    metalness: 0.0,
+  });
+  const ledBodyMat = new THREE.MeshStandardMaterial({
+    color: 0xf0ead2,
+    roughness: 0.5,
+    metalness: 0.0,
+  });
+  const fuseBodyMat = new THREE.MeshStandardMaterial({
+    color: 0xd8c58c,
+    roughness: 0.7,
+    metalness: 0.05,
+  });
+  const pin1DotMat = new THREE.MeshStandardMaterial({
+    color: 0xb8bcc0,
+    roughness: 0.45,
+    metalness: 0.35,
+  });
+  const mats: UnoMaterials = {
+    blackPlastic: blackPlasticMat,
+    silverMetal: silverMetalMat,
+    gold: goldMat,
+    chip: chipMat,
+    darkCavity: darkCavityMat,
+    redButton: redButtonMat,
+    ledBody: ledBodyMat,
+    fuseBody: fuseBodyMat,
+    pin1Dot: pin1DotMat,
+  };
 
   const boardTopM = BOARD_TOP_Y_MM * MM_TO_M;
 
-  // 1. Blue PCB with 4 real mounting holes
+  // 1. Teal PCB with 4 real mounting holes
   const boardMesh = new THREE.Mesh(buildBoardGeometry(), boardMat);
   boardMesh.name = "board_pcb";
   scene.add(boardMesh);
@@ -303,9 +899,11 @@ export function buildUnoScene(): THREE.Scene {
   for (const header of UNO_HEADERS) {
     scene.add(buildHeaderGroup(header, blackPlasticMat, goldMat));
 
-    const labelZOffsetM = header.yMil < 1000 ? -0.0028 : 0.0028;
+    const isTopRow = header.yMil >= 1000;
+    const labelZOffsetM = isTopRow ? 0.00182 : -0.0028;
+    const labelHeightM = isTopRow ? 0.0008 : 0.0013;
     for (const pin of header.pins) {
-      const labelGeom = buildFlatTextGeometry(pin.id, 0.00085, 0.0013, 0.00022);
+      const labelGeom = buildFlatTextGeometry(pin.id, 0.00085, labelHeightM, 0.00022);
       const labelMesh = new THREE.Mesh(labelGeom, labelMat);
       labelMesh.name = `label_${pin.id}`;
       labelMesh.position.set(
@@ -324,139 +922,59 @@ export function buildUnoScene(): THREE.Scene {
   unoTextMesh.position.set(0.004, boardTopM + 0.00004, -0.005);
   scene.add(unoTextMesh);
 
-  // 4. Silver USB-B connector (protrudes 6.5 mm toward -X, top at +6.25 mm)
-  const usbLenM = 0.016;
-  const usbHeightM = 0.0109; // -4.65 mm + 10.9 mm = +6.25 mm
-  const usbWidthM = 0.012;
-  const usbCenterPos = milToSceneXZ(0, 1300);
-  const usbMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(usbLenM, usbHeightM, usbWidthM),
-    silverMetalMat
+  // 4-10. Realistic Uno components at reference positions from the Rev3e board file.
+  scene.add(buildUsbB(mats, boardTopM));
+  scene.add(buildBarrelJack(mats, boardTopM));
+  scene.add(buildAtmega328p(mats, boardTopM));
+  scene.add(buildCrystal(mats, boardTopM));
+  scene.add(buildCapacitor("capacitor_1", mats, boardTopM));
+  scene.add(buildCapacitor("capacitor_2", mats, boardTopM));
+  scene.add(buildResetButton(mats, boardTopM));
+  scene.add(buildIcspHeader("icsp_header", 2, 3, null, mats, boardTopM));
+  // ICSP1 base depth is reduced to 4.4 mm to clear the top-row silkscreen labels.
+  scene.add(buildIcspHeader("icsp1_header", 3, 2, 4.4, mats, boardTopM));
+  scene.add(buildAtmega16u2(mats, boardTopM));
+  scene.add(buildRegulator(mats, boardTopM));
+  scene.add(
+    buildSmdPart("diode_d1", 4.5, 3.8, 1.8, mats.chip, mats.silverMetal, boardTopM)
   );
-  usbMesh.name = "usb_b";
-  usbMesh.position.set(
-    -X_OFFSET_MM * MM_TO_M - 0.0065 + usbLenM / 2,
-    boardTopM + usbHeightM / 2,
-    usbCenterPos.zMm * MM_TO_M
+  scene.add(
+    buildSmdPart(
+      "fuse_f1",
+      3.2,
+      4.5,
+      1.4,
+      mats.fuseBody,
+      mats.silverMetal,
+      boardTopM
+    )
   );
-  scene.add(usbMesh);
-
-  // 5. Black barrel jack
-  const barrelLenM = 0.012;
-  const barrelHeightM = 0.0105;
-  const barrelWidthM = 0.0088;
-  const barrelPos = milToSceneXZ(236, 360);
-  const barrelMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(barrelLenM, barrelHeightM, barrelWidthM),
-    blackPlasticMat
+  scene.add(buildOpampU5(mats, boardTopM));
+  scene.add(buildResonatorY2(mats, boardTopM));
+  scene.add(
+    buildSmdPart("led_on", 2.0, 1.25, 0.8, mats.ledBody, mats.silverMetal, boardTopM)
   );
-  barrelMesh.name = "barrel_jack";
-  barrelMesh.position.set(
-    barrelPos.xMm * MM_TO_M,
-    boardTopM + barrelHeightM / 2,
-    barrelPos.zMm * MM_TO_M
+  scene.add(
+    buildSmdPart("led_rx", 2.0, 1.25, 0.8, mats.ledBody, mats.silverMetal, boardTopM)
   );
-  scene.add(barrelMesh);
-
-  // 6. ATmega328P DIP-28
-  const mcuPos = milToSceneXZ(1750, 700);
-  const mcuMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.035, 0.0042, 0.0076),
-    chipMat
+  scene.add(
+    buildSmdPart("led_tx", 2.0, 1.25, 0.8, mats.ledBody, mats.silverMetal, boardTopM)
   );
-  mcuMesh.name = "atmega328p";
-  mcuMesh.position.set(
-    mcuPos.xMm * MM_TO_M,
-    boardTopM + 0.0021,
-    mcuPos.zMm * MM_TO_M
+  scene.add(
+    buildSmdPart("led_l", 2.0, 1.25, 0.8, mats.ledBody, mats.silverMetal, boardTopM)
   );
-  scene.add(mcuMesh);
-
-  // 7. 16 MHz Crystal
-  const crystalPos = milToSceneXZ(950, 920);
-  const crystalMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.0105, 0.0032, 0.0042),
-    silverMetalMat
+  scene.add(
+    buildSmdPart("rn_1", 3.2, 1.6, 0.7, mats.chip, mats.silverMetal, boardTopM)
   );
-  crystalMesh.name = "crystal_16mhz";
-  crystalMesh.position.set(
-    crystalPos.xMm * MM_TO_M,
-    boardTopM + 0.0016,
-    crystalPos.zMm * MM_TO_M
+  scene.add(
+    buildSmdPart("rn_2", 3.2, 1.6, 0.7, mats.chip, mats.silverMetal, boardTopM)
   );
-  scene.add(crystalMesh);
-
-  // 8. 2 Electrolytic Capacitors
-  const capPositions = [
-    milToSceneXZ(680, 420),
-    milToSceneXZ(960, 420),
-  ];
-  capPositions.forEach((pos, idx) => {
-    const capMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0031, 0.0031, 0.0054, 16),
-      silverMetalMat
-    );
-    capMesh.name = `capacitor_${idx + 1}`;
-    capMesh.position.set(pos.xMm * MM_TO_M, boardTopM + 0.0027, pos.zMm * MM_TO_M);
-    scene.add(capMesh);
-  });
-
-  // 9. Reset Button
-  const resetPos = milToSceneXZ(280, 1820);
-  const resetBase = new THREE.Mesh(
-    new THREE.BoxGeometry(0.006, 0.0024, 0.006),
-    silverMetalMat
+  scene.add(
+    buildSmdPart("rn_3", 3.2, 1.6, 0.7, mats.chip, mats.silverMetal, boardTopM)
   );
-  resetBase.name = "reset_button";
-  resetBase.position.set(
-    resetPos.xMm * MM_TO_M,
-    boardTopM + 0.0012,
-    resetPos.zMm * MM_TO_M
+  scene.add(
+    buildSmdPart("rn_4", 3.2, 1.6, 0.7, mats.chip, mats.silverMetal, boardTopM)
   );
-  scene.add(resetBase);
-
-  const resetPlunger = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0014, 0.0014, 0.0012, 12),
-    labelMat
-  );
-  resetPlunger.name = "reset_button_plunger";
-  resetPlunger.position.set(
-    resetPos.xMm * MM_TO_M,
-    boardTopM + 0.003,
-    resetPos.zMm * MM_TO_M
-  );
-  scene.add(resetPlunger);
-
-  // 10. 2x3 ICSP Headers
-  const icspCenter = milToSceneXZ(2520, 1050);
-  const icspGroup = new THREE.Group();
-  icspGroup.name = "icsp_header";
-  const icspBase = new THREE.Mesh(
-    new THREE.BoxGeometry(0.00508, 0.0025, 0.00762),
-    blackPlasticMat
-  );
-  icspBase.position.set(
-    icspCenter.xMm * MM_TO_M,
-    boardTopM + 0.00125,
-    icspCenter.zMm * MM_TO_M
-  );
-  icspGroup.add(icspBase);
-
-  for (let col = 0; col < 2; col++) {
-    for (let row = 0; row < 3; row++) {
-      const pinMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.00064, 0.006, 0.00064),
-        goldMat
-      );
-      pinMesh.position.set(
-        icspCenter.xMm * MM_TO_M + (col - 0.5) * 0.00254,
-        boardTopM + 0.003,
-        icspCenter.zMm * MM_TO_M + (row - 1) * 0.00254
-      );
-      icspGroup.add(pinMesh);
-    }
-  }
-  scene.add(icspGroup);
 
   return scene;
 }
