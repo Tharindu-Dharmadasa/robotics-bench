@@ -78,7 +78,7 @@ This plan orders work by risk: lock down types, canonical grid math, and the pur
 
 ### Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`)
 
-- Build an isolated calibration tool for `.glb` assets supporting raycast surface picking, **snap-to-nearest-mesh-vertex**, numeric `X/Y/Z` nudge inputs, normal vector editing, `modelScale` preview, and JSON/TypeScript `PinDefinition[]` export; checks the generated Uno model from Task 2.0b.
+- Build an isolated calibration tool for `.glb` assets supporting raycast surface picking, **snap-to-nearest-mesh-vertex**, numeric `X/Y/Z` nudge inputs, normal vector editing, `modelScale` preview, and JSON/TypeScript `PinDefinition[]` export; calibrates `uno_cartoon.glb`.
 - **Acceptance Criteria:** Picking a pin on a `.glb`, snapping/nudging coordinates numerically, and exporting produces valid TypeScript matching `src/types/circuit.ts`.
 
 ### Task 2.2 — Vertical Slice Manifests (`arduinoUno`, `dcSupply`, `breadboard830`, `passives`)
