@@ -313,14 +313,26 @@ Task 2.2 must run checkModelUrl for every manifest modelUrl (test) before it is 
 - Files: `public/models/uno_cartoon.glb` (added), `public/models/ASSETS.md`, `src/test/assets.test.ts`, `src/docs/sandbox/TASKS.md`, `src/docs/sandbox/ARCHITECTURE.md`, `src/docs/sandbox/ANTIGRAVITY_GUIDE.md`, `src/docs/sandbox/PROGRESS.md`.
 - `arduino_uno` now maps to `uno_cartoon.glb` (`CC-BY-4.0`, Helindu); the generated `arduino_uno.glb` row is renamed `arduino_uno_generated` (`project-owned`). Task 2.1 calibrates `uno_cartoon.glb`.
 
-### Task 2.1 — Pin calibrator dev tool
+### Task 2.1 — Pin calibrator dev tool (2 sessions)
+
+**2.1a — `pinExport.ts` (pure logic, no UI)**
 
 ```text
-TASK 2.1. Read ARCHITECTURE §4.1 (BasePinDefinition, modelScale) and §6.
+TASK 2.1a. Read ARCHITECTURE §4.1 and §6, TASKS Task 2.1, src/types/circuit.ts and src/utils/manifestValidation.ts.
+Create src/components/devtools/pinExport.ts (no react or three imports) with pure functions:
+snapToNearestVertex, nudge, normalizeNormal, toLocalPosition, exportPinsJson, exportPinsTs.
+Deterministic output, keep pin order and every field of each pin type, round localPosition to 6 decimals, do not round normal.
+Tests first in src/test/pinExport.test.ts: all 7 pin interfaces (incl. SIGNAL_IN and SIGNAL_OUT), error messages,
+TS compiler API type-check against src/types/circuit.ts with a broken-sample control.
+```
+
+**2.1b — `PinCalibrator.tsx` (UI)**
+
+```text
+TASK 2.1b. Read ARCHITECTURE §4.1 (BasePinDefinition, modelScale) and §6.
 Create src/components/devtools/PinCalibrator.tsx, reachable only in dev (e.g. route behind import.meta.env.DEV).
 Features: load a .glb, raycast surface picking, snap-to-nearest-mesh-vertex, numeric X/Y/Z nudge inputs, normal vector editing,
-modelScale preview, export PinDefinition[] as JSON and as TypeScript matching src/types/circuit.ts.
-Verify the exported TS compiles (write a test that type-checks a sample export).
+modelScale preview, export PinDefinition[] as JSON and as TypeScript matching src/types/circuit.ts (reusing pinExport.ts).
 ```
 
 Do the calibrating yourself in the browser: pick each pin, nudge, export, paste into the manifest.

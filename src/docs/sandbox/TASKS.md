@@ -76,9 +76,12 @@ This plan orders work by risk: lock down types, canonical grid math, and the pur
 - Task 2.1 calibrates `uno_cartoon.glb`; pin positions come from the manifest.
 - **Acceptance Criteria:** `src/test/assets.test.ts` (`r1`–`r4`), `npm run typecheck`, `npm run lint`, `npm run build`, and `npm run test` pass.
 
-### Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`)
+### Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/pinExport.ts`, `PinCalibrator.tsx`)
 
-- Build an isolated calibration tool for `.glb` assets supporting raycast surface picking, **snap-to-nearest-mesh-vertex**, numeric `X/Y/Z` nudge inputs, normal vector editing, `modelScale` preview, and JSON/TypeScript `PinDefinition[]` export; calibrates `uno_cartoon.glb`.
+Split into two tasks:
+
+- **Task 2.1a — Pure pin calibrator logic (`src/components/devtools/pinExport.ts`):** Pure helpers with no `react` or `three` imports (`snapToNearestVertex`, `nudge`, `normalizeNormal`, `toLocalPosition`, `exportPinsJson`, `exportPinsTs`), covered by `src/test/pinExport.test.ts` (including TypeScript compiler API type-check against `src/types/circuit.ts` and a broken-sample control).
+- **Task 2.1b — 3D Pin Calibrator UI (`src/components/devtools/PinCalibrator.tsx`):** Isolated dev-only UI for `.glb` assets supporting raycast surface picking, **snap-to-nearest-mesh-vertex**, numeric `X/Y/Z` nudge inputs, normal vector editing, `modelScale` preview, and JSON/TypeScript `PinDefinition[]` export using `pinExport.ts`; calibrates `uno_cartoon.glb`.
 - **Acceptance Criteria:** Picking a pin on a `.glb`, snapping/nudging coordinates numerically, and exporting produces valid TypeScript matching `src/types/circuit.ts`.
 
 ### Task 2.2 — Vertical Slice Manifests (`arduinoUno`, `dcSupply`, `breadboard830`, `passives`)

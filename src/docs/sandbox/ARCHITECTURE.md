@@ -811,6 +811,7 @@ src/
     │   ├── ProbeAndFaultPanel.tsx # Pin voltage/logic readout, fault fixes & oscilloscope
     │   └── ShareExportModal.tsx # BOM, pinout table & versioned save/share links
     └── devtools/
+        ├── pinExport.ts         # Pure pin snap, nudge, normal, scale & JSON/TS export helpers
         └── PinCalibrator.tsx    # Dev tool with vertex snap, numeric nudge & JSON export
 ```
 
