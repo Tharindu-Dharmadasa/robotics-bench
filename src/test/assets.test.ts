@@ -1048,7 +1048,7 @@ describe("assetCheck", () => {
     });
   });
 
-  it("r3 real ASSETS.md parses arduino_uno row as project-owned generated model", () => {
+  it("r3 real ASSETS.md parses arduino_uno row as CC-BY-4.0 cartoon model", () => {
     const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
     const mdText = fs.readFileSync(
       path.join(repoRoot, "public", "models", "ASSETS.md"),
@@ -1060,6 +1060,27 @@ describe("assetCheck", () => {
     expect(uno).toBeDefined();
     expect(uno).toMatchObject({
       defId: "arduino_uno",
+      file: "uno_cartoon.glb",
+      status: "present",
+      license: "CC-BY-4.0",
+      triangles: 77734,
+      bytes: 3276524,
+      texturePx: 1024,
+    });
+  });
+
+  it("r4 real ASSETS.md parses arduino_uno_generated row as project-owned generated model", () => {
+    const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+    const mdText = fs.readFileSync(
+      path.join(repoRoot, "public", "models", "ASSETS.md"),
+      "utf8"
+    );
+    const parsed = parseAssetsMd(mdText);
+    expect(parsed.issues).toEqual([]);
+    const uno = parsed.rows.find((r) => r.defId === "arduino_uno_generated");
+    expect(uno).toBeDefined();
+    expect(uno).toMatchObject({
+      defId: "arduino_uno_generated",
       file: "arduino_uno.glb",
       status: "present",
       license: "project-owned",

@@ -13,7 +13,7 @@ _(none)_
 
 ## Next up
 
-1. Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`) (checks the generated Uno model)
+1. Task 2.1 — 3D Pin Calibrator Dev Tool (`src/components/devtools/PinCalibrator.tsx`) (calibrates `uno_cartoon.glb`)
 
 ## Done
 
@@ -119,6 +119,12 @@ _(none)_
   - Verification: Red phase verified (`21` failed, `313` passed on stub; `2` failed `s17`/`s18`, `334` passed before `Number.isFinite` guard); `s19` and `s20` had no red run (they pass against the implementation); they are proven by `m13`–`m15`. Mutations `m1`–`m15` all failed their expected tests (`m1`: `s4,s6,s13,i5`; `m2`: `s5,i2`; `m3`: `s10`; `m4`: `s10`; `m5`: `s11`; `m6`: `s6,i5`; `m7`: `s12,s17,s18`; `m8`: `s7`; `m9`: `s13`; `m10`: `i2,i4`; `m11`: `s17`; `m12`: `s17,s18`; `m13`: `s19`; `m14`: `s20`; `m15`: `s6,s20`) (each mutation run failed only its expected tests; the agent's reported restore proofs were wrong at the end of the m1-m12 run and the m13-m15 run, see the process failures below; the final state was verified by the reviewer's own hashes); final `npm run build`, `npm run lint`, `npm run typecheck`, and `npm run test` all pass (`338` in `16` files).
   - Process failure: mutation m15 was left applied in telemetryStore.ts after the reported final restore proof (2 tests red: s6, s20); found by the reviewer's own run, restored from the verified backup (hash E36E99B8...). Final restore proof must be taken from the workspace file immediately before the last test run.
   - Process failure 2: after the m1-m12 run reported a matching final restore proof and 336 green, adding s19/s20 gave 4 failures (s17, s18, i2, i4): telemetryStore.ts still contained m12 (200 lines) and phase1Blink.integration.test.ts still contained m10 (544 lines). The agent's stated cause (edit and Copy-Item calls executed out of order within one turn) is unverified; it did not say whether the proof was taken from the workspace or from the backup. Both files were restored from backup. Process rule from now on: one tool call per step, restore proofs taken from the workspace file immediately before the final test run, and the reviewer re-checks the hashes.
+- **Task 2.0d — Adopt cartoon Uno model** (Status: Done)
+  - Files updated: `src/test/assets.test.ts` (approved test edits: `r3` renamed/updated for `arduino_uno` -> `uno_cartoon.glb`, `r4` added for `arduino_uno_generated` -> `arduino_uno.glb`), `public/models/ASSETS.md` (first table only: renamed existing `arduino_uno` row to `arduino_uno_generated`, added `arduino_uno` row for `uno_cartoon.glb` `CC-BY-4.0`), `src/docs/sandbox/TASKS.md`, `src/docs/sandbox/ANTIGRAVITY_GUIDE.md`, `src/docs/sandbox/ARCHITECTURE.md`, `src/docs/sandbox/PROGRESS.md`. `public/models/uno_cartoon.glb` was added by the user and not modified.
+  - Scope: `arduino_uno` now maps to `uno_cartoon.glb` (77734 triangles, 3276524 bytes, 1024 px texture; budgets 4194304 / 80000 / 2048; total `public/models/` cap 8 MiB respected). Task 2.1 calibrates `uno_cartoon.glb`; pin positions come from the manifest.
+  - Approved test edits/additions: `r3` updated to check `arduino_uno` -> `uno_cartoon.glb` (`CC-BY-4.0`, 77734 triangles, 3276524 bytes, 1024 texturePx); `r4` added to check `arduino_uno_generated` -> `arduino_uno.glb` (`project-owned`, 0 texturePx).
+  - Open issue: ownership of the board artwork in the cartoon model is not confirmed; check with supervisor before public release.
+  - Verification: Red phase verified (409 tests, 406 pass, only `r1`, `r3`, `r4` failed before `ASSETS.md` edits); green phase verified (`npm run test`, `npm run typecheck`, `npm run lint`, `npm run build`).
 - **Task 2.0c — Uno visual realism** (Status: Done)
   - Files updated: `src/tools/uno/unoLayout.ts`, `src/tools/uno/buildUno.ts`, `src/test/unoModel.test.ts`, `public/models/arduino_uno.glb`, `public/models/ASSETS.md`, `src/docs/sandbox/TASKS.md`, `src/docs/sandbox/ANTIGRAVITY_GUIDE.md`, `src/docs/sandbox/PROGRESS.md`.
   - Scope: 23 named parts procedurally modelled at reference positions from the official Arduino Uno R3 Rev3e board file (CC BY-SA 4.0, reference only; no CAD files, footprint outlines, silkscreen art, traces, textures or logos copied): USB-B hollow metal shell with -X opening, barrel jack with round socket, reset button, both ICSP headers, chips with legs and pin-1 dots, crystal, capacitors, LEDs and small passives. Pins, headers, mounting holes, board size, bbox `[0.07508, 0.0125, 0.05334]` m and USB-B overhang/top height unchanged; board colour `0x00878f`.
@@ -188,7 +194,8 @@ _(none)_
 | 2.0 | Asset intake (`.glb` files + `ASSETS.md`) | **Done**    | 57/57 in `assets.test.ts`; `fig-01.glb` logged as `legacy_fig_01` |
 | 2.0b | Generated Uno R3 model                   | **Done**    | 11/11 in `unoModel.test.ts`; `arduino_uno.glb` generated (route B) |
 | 2.0c | Uno visual realism                       | **Done**    | 13/13 in `unoModel.test.ts`; 5126 tris / 611248 bytes              |
-| 2.1 | `PinCalibrator.tsx`                       | Not started | Checks generated Uno R3   |
+| 2.0d | Adopt cartoon Uno model                  | **Done**    | 58/58 in `assets.test.ts`; `arduino_uno` -> `uno_cartoon.glb`      |
+| 2.1 | `PinCalibrator.tsx`                       | Not started | Calibrates `uno_cartoon.glb`                                       |
 | 2.2 | Vertical-slice manifests                  | Not started | Uno needs calibrated pins |
 
 ### Phase 3 — Workbench scene, wires, current flow

@@ -745,7 +745,8 @@ This section is the normative source for solver, fault, timing, and transport be
 public/
 └── models/
     ├── ASSETS.md                # Asset ledger: source, license, measured stats & budgets
-    └── arduino_uno.glb          # Generated project-owned Uno R3 model (Task 2.0b)
+    ├── arduino_uno.glb          # Generated project-owned Uno R3 model (Task 2.0b)
+    └── uno_cartoon.glb          # Cartoon Uno model mapped to arduino_uno (Task 2.0d)
 scripts/
 └── generate-uno.ts              # Thin Node wrapper writing public/models/arduino_uno.glb
 src/
